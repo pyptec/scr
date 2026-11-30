@@ -296,11 +296,11 @@ def api_dashboard():
     try:
         if gateway_id is None or not device_id:
             return jsonify({
-                "potencia_actual_kw": 0,
-                "generacion_kwh": 0,
-                "consumo_kwh": 0,
-                "ahorro_cop": 0,
-                "co2_evitado_kg": 0,
+                "potencia_actual_kw": None,
+                "generacion_kwh": None,
+                "consumo_kwh": None,
+                "ahorro_cop": None,
+                "co2_evitado_kg": None,
                 "error": "No hay gateway_id/device_id configurado para dashboard"
             })
 
@@ -316,7 +316,7 @@ def api_dashboard():
             source_type=source_type
         )
 
-        potencia_actual_kw = 0.0
+        potencia_actual_kw = None
 
         if potencia_w is not None:
             potencia_actual_kw = round(potencia_w / 1000.0, 3)
@@ -343,8 +343,8 @@ def api_dashboard():
             source_type=source_type
         )
 
-        ahorro_cop = round(generacion_kwh * tarifa_kwh, 0)
-        co2_evitado_kg = round(generacion_kwh * factor_co2, 2)
+        ahorro_cop = round(generacion_kwh * tarifa_kwh, 0) if generacion_kwh is not None else None
+        co2_evitado_kg = round(generacion_kwh * factor_co2, 2) if generacion_kwh is not None else None
 
         conn.close()
 
@@ -368,11 +368,11 @@ def api_dashboard():
 
         return jsonify({
             "error": str(e),
-            "potencia_actual_kw": 0,
-            "generacion_kwh": 0,
-            "consumo_kwh": 0,
-            "ahorro_cop": 0,
-            "co2_evitado_kg": 0
+            "potencia_actual_kw": None,
+            "generacion_kwh": None,
+            "consumo_kwh": None,
+            "ahorro_cop": None,
+            "co2_evitado_kg": None
         }), 500
         
 @app.route("/")
@@ -596,7 +596,7 @@ def api_energia_dia():
 
             datos.append({
                 "dia": dia,
-                "kwh": round(kwh, 3),
+                "kwh": round(kwh, 3) if kwh is not None else None,
                 "inicio": inicio_periodo,
                 "fin": fin_periodo
             })
@@ -1250,7 +1250,7 @@ def calcular_delta_acumulado(cur, unit_id, inicio, fin, gateway_id, device_id, s
     filas = cur.fetchall()
 
     if len(filas) < 2:
-        return 0.0
+        return None
 
     total = 0.0
     valor_anterior = None

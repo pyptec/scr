@@ -108,8 +108,11 @@ def publish_to_topic(mqtt_client, topic, message, qos=1):
     if mqtt_client:
         try:
             mqtt_client.on_publish = on_publish
-            mqtt_client.publish(topic, message, qos)
-            util.logging.info("Mensaje publicado")
+            result = mqtt_client.publish(topic, message, qos)
+            if result is not True:
+                util.logging.warning("Publicación MQTT no confirmada por el cliente")
+                return False
+            util.logging.info("Publicación aceptada por el cliente MQTT")
             return True
 
         except Exception as e:
@@ -203,79 +206,36 @@ def connect_to_mqtt():
     )
 
 # Función para publicar mediciones en AWS IoT
-def publish_mediciones(mqtt_client, mediciones):
-    """
-    Publica mediciones a AWS IoT usando cola persistente SQLite.
-
-    Flujo:
-    1. Primero intenta reenviar eventos pendientes antiguos.
-    2. Intenta publicar la medición actual.
-    3. Si publica correctamente, no la guarda en cola.
-    4. Si falla, guarda la medición actual en aws_queue.
-    """
-
-    topic = os.getenv('TOPIC')
-
-    hilo_medidor = threading.Thread(target=Temp.parpadear_led_500ms)
-    hilo_medidor.start()
-
+def publish_mediciones(mqtt_client, mediciones, medicion_id=None):
+    """Publica o encola; el resultado confirma solo la aceptación local MQTT."""
+    topic = os.getenv("TOPIC")
+    hilo = threading.Thread(target=Temp.parpadear_led_500ms)
+    hilo.start()
     try:
-        # 1. Reintentar pendientes anteriores si hay conexión MQTT
         try:
             reenviar_pendientes_aws(mqtt_client, limit=50)
-        except Exception as e:
-            util.logging.error(f"[AWS_QUEUE] Error reintentando pendientes antes de publicar: {str(e)}")
-
-        # 2. Publicar medición actual
-        ok = publish_to_topic(mqtt_client, topic, mediciones, qos=1)
-
-        if ok:
-            util.logging.info("[AWS] Medición actual publicada correctamente.")
-        else:
-            queue_id = agregar_a_cola(
-                payload=mediciones,
-                topic=topic,
-                medicion_id=None
-            )
-
-            util.logging.error(
-                f"[AWS_QUEUE] Sin conexión/publicación fallida. "
-                f"Medición guardada en cola SQLite con id {queue_id}. "
-                f"Pendientes: {contar_pendientes()}"
-            )
-
-        hilo_medidor.join()
-
-    except Exception as e:
-        util.logging.error(f"Error al publicar mensaje: {str(e)}")
-
+        except Exception as exc:
+            util.logging.error("[AWS_QUEUE] Error reintentando pendientes: %s", type(exc).__name__)
         try:
-            queue_id = agregar_a_cola(
-                payload=mediciones,
-                topic=topic,
-                medicion_id=None
-            )
-
-            util.logging.error(
-                f"[AWS_QUEUE] Medición guardada en cola SQLite por excepción. "
-                f"Queue ID: {queue_id}. Pendientes: {contar_pendientes()}"
-            )
-
-        except Exception as db_error:
-            util.logging.error(
-                f"[AWS_QUEUE] Error guardando en SQLite. "
-                f"Se usa respaldo antiguo fileventqueue. Error SQLite: {str(db_error)}"
-            )
-
-            # Respaldo temporal para no perder datos si SQLite falla
-            fileventqueue.agregar_evento(mediciones)
-
+            if publish_to_topic(mqtt_client, topic, mediciones, qos=1):
+                return "published"
+        except Exception as exc:
+            util.logging.error("[AWS] Error publicando: %s", type(exc).__name__)
         try:
-            hilo_medidor.join()
-        except Exception:
-            pass
-        
-        
+            agregar_a_cola(payload=mediciones, topic=topic, medicion_id=medicion_id)
+            return "queued"
+        except Exception as exc:
+            util.logging.error("[AWS_QUEUE] Error en cola SQLite: %s", type(exc).__name__)
+            try:
+                fileventqueue.agregar_evento(mediciones)
+                return "queued_legacy"
+            except Exception as fallback_exc:
+                util.logging.error("[AWS_QUEUE] Error en respaldo: %s", type(fallback_exc).__name__)
+                return "queue_error"
+    finally:
+        hilo.join()
+
+
 def iniciar_recepcion_mensajes():
     #client_id = os.getenv("CLIENT_ID") + str(random.randrange(255)) #+ str(random.randrange(255))
     client_id = os.getenv("CLIENT_ID")

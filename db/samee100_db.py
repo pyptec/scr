@@ -481,6 +481,17 @@ def obtener_pendientes(limit=50):
     return rows
 
 
+def marcar_medicion_enviada(medicion_id):
+    """Marca la aceptación local MQTT de una medición ya persistida."""
+    conn = get_conn()
+    try:
+        conn.execute("UPDATE mediciones SET sent_aws = 1, sent_at = ? WHERE id = ?",
+                     (utc_now(), medicion_id))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def marcar_enviado(queue_id, medicion_id=None):
     conn = get_conn()
     cur = conn.cursor()

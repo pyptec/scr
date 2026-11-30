@@ -227,7 +227,7 @@ async function cargarDashboard() {
             : '--';
 
     document.getElementById('ahorro').innerText =
-        Number(data.ahorro_cop ?? 0).toLocaleString('es-CO');
+        data.ahorro_cop == null ? '--' : Number(data.ahorro_cop).toLocaleString('es-CO');
 
     document.getElementById('co2').innerText =
         data.co2_evitado_kg !== null && data.co2_evitado_kg !== undefined

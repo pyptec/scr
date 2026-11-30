@@ -1,5 +1,6 @@
 from db.samee100_db import init_db
 from db.samee100_db import guardar_medicion
+from db.samee100_db import marcar_medicion_enviada
 from db.samee100_db import registrar_gateway_dispositivo_desde_config
 from dotenv import load_dotenv
 import os
@@ -231,111 +232,81 @@ def payload_event_modbus_simulado(config):
 # Rutina de lectura de sensores Modbus RTU y devuelve datos en formato JSON 
 #-----------------------------------------------------------------------------------------------------------        
 def obtener_datos_medidores_y_sensor():
-    medidor_activo = os.getenv("MEDIDOR_ACTIVO", "meatrol").lower()
+    """Consulta secuencial y aislada de cada dispositivo configurado."""
     datos = {}
+
+    def adquirir(nombre, path_key, section_key, permitir_simulacion):
+        try:
+            config = util.cargar_configuracion(os.getenv(path_key), os.getenv(section_key))
+            if not isinstance(config, dict) or not config:
+                util.logging.error("[%s] Configuración ausente o inválida", nombre)
+                return
+            if str(config.get("enabled", True)).lower() in ("false", "0", "no", "off"):
+                return
+            try:
+                registrar_gateway_dispositivo_desde_config(config)
+            except Exception as exc:
+                util.logging.error("[%s] Error registrando catálogo: %s", nombre, type(exc).__name__)
+            log_modo_lectura(nombre, config)
+            if permitir_simulacion and es_simulacion_activa(config):
+                medicion = payload_event_modbus_simulado(config)
+            else:
+                medicion = modbusdevices.payload_event_modbus(config)
+            if medicion is not None:
+                datos[nombre] = json.dumps(medicion)
+        except Exception as exc:
+            util.logging.error("[%s] Error de adquisición: %s", nombre, type(exc).__name__)
+
+    medidor_activo = os.getenv("MEDIDOR_ACTIVO", "meatrol").lower()
     if medidor_activo == "eastron":
-         # Medidor Eastron SDM630MCT
-        cfg_path = os.getenv("CFG_EASTRON")
-        cfg_section = os.getenv("CFG_EASTRON_SECTION")
-        config = util.cargar_configuracion(cfg_path, cfg_section)
-        registrar_gateway_dispositivo_desde_config(config)
-                
-        simular = es_simulacion_activa(config)
-        log_modo_lectura("EASTRON", config)
-        
-        if simular:
-            medicion = payload_event_modbus_simulado(config)
-        else:
-            medicion = modbusdevices.payload_event_modbus(config)
-            
-        datos ['medidor_eastron'] = json.dumps(medicion)
+        adquirir("medidor_eastron", "CFG_EASTRON", "CFG_EASTRON_SECTION", True)
     elif medidor_activo == "meatrol":
-        # PRIMER medidor ME337
-        config = util.cargar_configuracion(os.getenv("CFG_MEATROL1"), os.getenv("CFG_MEATROL1_SECTION"))
-        registrar_gateway_dispositivo_desde_config(config)
-        log_modo_lectura("MEATROL1", config)
-        medicion = modbusdevices.payload_event_modbus(config)  # Obtener la medición como JSON
-        datos ['medicionME337'] = json.dumps(medicion)  # Convertir a JSON con formato legible
-        #print(medicionME337)
+        adquirir("medicionME337", "CFG_MEATROL1", "CFG_MEATROL1_SECTION", False)
+        adquirir("medicionME3372", "CFG_MEATROL2", "CFG_MEATROL2_SECTION", False)
 
-        # Configurar el segundo medidor ME3372
-        config2 = util.cargar_configuracion(os.getenv("CFG_MEATROL2"), os.getenv("CFG_MEATROL2_SECTION"))
-        registrar_gateway_dispositivo_desde_config(config2)
-        log_modo_lectura("MEATROL2", config2)
-        medicion2 = modbusdevices.payload_event_modbus(config2)  # Obtener la medición como JSON
-        datos ['medicionME3372'] = json.dumps(medicion2)  # Convertir a JSON con formato legible
-        #print(medicionME3372)
-    
-    
-    
-    # Configurar el sensor SHT20
-    config_sht20 = util.cargar_configuracion(os.getenv("CFG_SHT20"),os.getenv("CFG_SHT20_SECTION"))
-    registrar_gateway_dispositivo_desde_config(config_sht20)
-    
-    simular_sht20 = es_simulacion_activa(config_sht20)
-    log_modo_lectura("SHT20", config_sht20)
-
-    if simular_sht20:
-        medicion_sht20 = payload_event_modbus_simulado(config_sht20)
-    else:
-        medicion_sht20 = modbusdevices.payload_event_modbus(config_sht20)  # Obtener la medición como JSON
-        
-    datos ['medicionSHT20'] = json.dumps(medicion_sht20)  # Convertir a JSON con formato legible
-    #print(medicionSensorSHT20)
-    # Devolver los tres JSON en un diccionario
+    adquirir("medicionSHT20", "CFG_SHT20", "CFG_SHT20_SECTION", True)
     return datos
-    
+
+
 #---------------------------------------------------------------------------------------------------
 # Publicación/almacenamiento ordenado usando SQLite + cola AWS
 #---------------------------------------------------------------------------------------------------
 def publicar_o_encolar_payload(payload, origen="medicion"):
-    """
-    Guarda la medición en SQLite y publica a AWS si hay conexión.
-
-    Si no hay internet o no se puede conectar a AWS IoT:
-        - Guarda la medición con sent_aws=0.
-        - Envía el payload a awsaccess.publish_mediciones(None, payload),
-          que lo guarda en aws_queue SQLite.
-
-    Si hay conexión MQTT:
-        - Publica con awsaccess.publish_mediciones().
-        - Guarda la medición con sent_aws=1.
-    """
-
+    """Persiste primero y vincula la cola para actualizar el estado al reintentar."""
     mqtt_client = None
-
     try:
-        if util.check_internet_connection():
-            mqtt_client = awsaccess.connect_to_mqtt()
-
-        if mqtt_client:
-            awsaccess.publish_mediciones(mqtt_client, payload)
-            guardar_medicion(payload, sent_aws=1)
-            util.logging.info(f"[{origen}] Publicado en AWS y guardado en SQLite.")
-        else:
-            guardar_medicion(payload, sent_aws=0)
-            awsaccess.publish_mediciones(None, payload)
-            util.logging.warning(f"[{origen}] Sin conexión MQTT. Guardado en SQLite y enviado a cola AWS.")
-
-    except Exception as e:
-        util.logging.error(f"[{origen}] Error publicando/encolando payload: {str(e)}")
+        try:
+            medicion_id = guardar_medicion(payload, sent_aws=0)
+        except Exception as exc:
+            util.logging.error("[%s] Error guardando medición: %s", origen, type(exc).__name__)
+            return "storage_error"
 
         try:
-            guardar_medicion(payload, sent_aws=0)
-        except Exception as db_error:
-            util.logging.error(f"[{origen}] Error guardando medición SQLite: {str(db_error)}")
+            if util.check_internet_connection():
+                mqtt_client = awsaccess.connect_to_mqtt()
+        except Exception as exc:
+            util.logging.error("[%s] Conexión MQTT fallida: %s", origen, type(exc).__name__)
 
         try:
-            awsaccess.publish_mediciones(None, payload)
-        except Exception as cola_error:
-            util.logging.error(f"[{origen}] Error guardando en cola AWS SQLite: {str(cola_error)}")
+            resultado = awsaccess.publish_mediciones(mqtt_client, payload, medicion_id=medicion_id)
+        except Exception as exc:
+            resultado = "unconfirmed"
+            util.logging.error("[%s] Publicación sin resultado confirmado: %s", origen, type(exc).__name__)
 
+        if resultado == "published":
+            try:
+                marcar_medicion_enviada(medicion_id)
+            except Exception as exc:
+                util.logging.error("[%s] Error actualizando estado: %s", origen, type(exc).__name__)
+                return "status_error"
+        util.logging.info("[%s] Resultado de publicación: %s", origen, resultado)
+        return resultado
     finally:
         if mqtt_client:
             try:
                 awsaccess.disconnect_from_aws_iot(mqtt_client)
-            except Exception as e:
-                util.logging.error(f"[{origen}] Error desconectando MQTT: {str(e)}")
+            except Exception as exc:
+                util.logging.error("[%s] Error desconectando MQTT: %s", origen, type(exc).__name__)
 
 
 #---------------------------------------------------------------------------------------------------

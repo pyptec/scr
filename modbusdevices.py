@@ -1,6 +1,9 @@
 import minimalmodbus
 import serial
 import util  # si usas util.get__time_utc() o logging
+import threading
+import time
+from datetime import datetime, timezone
 
 
 '''
@@ -11,7 +14,24 @@ serialPort= "/dev/ttyS0"
 #-----------------------------------------------------------------------------------------------------------
 
 #-----------------------------------------------------------------------------------------------------------
+# One lock covers all Modbus ports within this process. External processes
+# must use their own coordinated locking; this is not an OS-level lock.
+_bus_lock = threading.Lock()
+
 def payload_event_modbus(config):
+    started = time.monotonic()
+    acquired = _bus_lock.acquire(timeout=5.0)
+    if not acquired:
+        util.logging.error("[MODBUS_QUALITY] device=%s slave=%s utc=%s status=BUS_BUSY valid=0 failed=%s duration_s=%.3f last_error=BUS_BUSY",
+                           config.get("id_device"), config.get("slave_id"),
+                           datetime.now(timezone.utc).isoformat(), len(config.get("registers", [])), time.monotonic()-started)
+        return None
+    try:
+        return _payload_event_modbus_locked(config, started)
+    finally:
+        _bus_lock.release()
+
+def _payload_event_modbus_locked(config, started):
     """
     Lee temperatura y humedad del sensor THT03R (Modbus RTU) usando la configuración YAML.
     Espera en config:
@@ -26,6 +46,9 @@ def payload_event_modbus(config):
     Compatible con tu YAML reducido (sin fc ni decimals definidos).
     """
     valores, unidades = [], []
+    failed = 0
+    last_error = "NONE"
+    consecutive_timeouts = 0
     port = config.get('port', None)
     if port is None:
         port = serialPort
@@ -59,7 +82,7 @@ def payload_event_modbus(config):
         
         device_name = config.get('device_name', device_name)
         # Leer cada registro del sensor
-        for reg in config['registers']:
+        for index, reg in enumerate(config['registers']):
             address = reg['address']
             # valores por defecto para este sensor
             fc  = reg.get('fc',3)
@@ -93,19 +116,35 @@ def payload_event_modbus(config):
                 if isinstance(val, float):
                     val = round(val, 1)
             
-                valores.append(str(val))
-                #unidades.append(int(reg['unit'])) #ojo no funciona bien
-                unidades.append(str(reg['unit']))
+                valor = str(val)
+                unidad = str(reg['unit'])
+                consecutive_timeouts = 0
+                valores.append(valor)
+                unidades.append(unidad)
                 #print(f"\nValores finales leídos: {valores}")
                 #print(f"Unidades asociadas: {unidades}")
                 #print("==============================\n")
             except Exception as e:
+                failed += 1
+                last_error = type(e).__name__
                 util.logging.error(
                     f"[{device_name}] ERROR registro {reg.get('alias', reg.get('name'))} "
                     f"addr={address} type={data_type}: {type(e).__name__}: {e}"
                 )
-                valores.append("0")
-                unidades.append(int(reg['unit']))
+                # Se omite el par fallido; cero válido se conserva.
+                timeout_types = (TimeoutError, getattr(minimalmodbus, "NoResponseError", TimeoutError))
+                consecutive_timeouts = consecutive_timeouts + 1 if isinstance(e, timeout_types) else 0
+                if consecutive_timeouts >= 3:
+                    skipped = len(config['registers']) - index - 1
+                    failed += skipped
+                    util.logging.warning("[%s] Lectura interrumpida tras 3 timeouts consecutivos; registros omitidos=%s", device_name, skipped)
+                    break
+        status = "OK" if failed == 0 and valores else ("PARTIAL" if valores else "FAILED")
+        util.logging.info("[MODBUS_QUALITY] device=%s slave=%s utc=%s status=%s valid=%s failed=%s duration_s=%.3f last_error=%s",
+                          config.get("id_device"), config.get("slave_id"), datetime.now(timezone.utc).isoformat(),
+                          status, len(valores), failed, time.monotonic()-started, last_error)
+        if not valores:
+            return None
         util.logging.info(
         f"[{device_name}] Payload armado: valores={len(valores)} unidades={len(unidades)}")        
         return {
@@ -118,6 +157,9 @@ def payload_event_modbus(config):
         }
 
     except Exception as e:
+        util.logging.error("[MODBUS_QUALITY] device=%s slave=%s utc=%s status=FAILED valid=%s failed=%s duration_s=%.3f last_error=%s",
+                           config.get("id_device"), config.get("slave_id"), datetime.now(timezone.utc).isoformat(),
+                           len(valores), len(config.get("registers", []))-len(valores), time.monotonic()-started, type(e).__name__)
         util.logging.error(f"[{device_name}] Error general al leer el equipo "
             f"(slave={config.get('slave_id')}, port={port}): {type(e).__name__}: {e}")
         return None
