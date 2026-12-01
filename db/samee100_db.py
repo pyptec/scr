@@ -1,4 +1,5 @@
 import sqlite3
+import os
 import json
 import csv
 from datetime import datetime, timezone
@@ -13,39 +14,41 @@ def utc_now():
     return datetime.now(timezone.utc).isoformat()
 
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _db_selection():
+    """La ruta explícita es exclusivamente de lectura; la predeterminada conserva escritura."""
+    selected = os.environ.get("SAMEE_DB_PATH")
+    if selected is not None and not selected.strip():
+        raise ValueError("SAMEE_DB_PATH no puede estar vacía")
+    path = Path(selected) if selected is not None else DB_PATH
+    if not path.is_absolute():
+        path = PROJECT_ROOT / path
+    return path.resolve(), selected is not None
+
+
 def get_conn():
-    """
-    Abre la conexión SQLite oficial del proyecto SAMEE100/SAMEE200.
-
-    La base oficial debe estar en:
-        /home/pi/SAMEE100/scr/data/samee100.db
-
-    Se activa WAL para permitir que el recolector escriba mientras
-    el dashboard consulta datos o genera reportes Excel.
-    """
-
-    # Asegura que exista la carpeta data/
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-
-    conn = sqlite3.connect(DB_PATH, timeout=30)
-
-    # Permite acceder a columnas por nombre: row["campo"]
-    conn.row_factory = sqlite3.Row
-
-    # Modo recomendado para un sistema con un proceso escribiendo
-    # y otro proceso leyendo/reportando.
-    conn.execute("PRAGMA journal_mode=WAL;")
-
-    # Reduce bloqueos y mejora desempeño en Raspberry.
-    conn.execute("PRAGMA synchronous=NORMAL;")
-
-    # Espera hasta 30 segundos si la base está ocupada.
-    conn.execute("PRAGMA busy_timeout=30000;")
-
-    # Activa llaves foráneas si el esquema las usa.
-    conn.execute("PRAGMA foreign_keys=ON;")
-
-    return conn
+    """Abre la base común; una selección alternativa explícita nunca crea ni escribe."""
+    path, read_only = _db_selection()
+    if read_only:
+        if not path.is_file():
+            raise FileNotFoundError(f"Base SQLite alternativa inexistente: {path}")
+        conn = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=30)
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(path, timeout=30)
+    try:
+        conn.row_factory = sqlite3.Row
+        if not read_only:
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA busy_timeout=30000;")
+        conn.execute("PRAGMA foreign_keys=ON;")
+        return conn
+    except Exception:
+        conn.close()
+        raise
 
 def asegurar_columnas_unidades(conn):
     """
@@ -230,6 +233,12 @@ def init_db():
     """
 
     conn = get_conn()
+    if _db_selection()[1]:
+        try:
+            conn.execute("SELECT name FROM sqlite_master LIMIT 1").fetchone()
+        finally:
+            conn.close()
+        return
 
     with open(SCHEMA_PATH, "r", encoding="utf-8") as f:
         schema_sql = f.read()
