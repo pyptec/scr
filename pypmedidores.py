@@ -3,6 +3,7 @@ from db.samee100_db import guardar_medicion
 from db.samee100_db import marcar_medicion_enviada
 from db.samee100_db import registrar_gateway_dispositivo_desde_config
 from dotenv import load_dotenv
+from pathlib import Path
 import os
 import minimalmodbus
 import serial
@@ -29,7 +30,8 @@ Parametros del pto serie modbus
 serialPort= "/dev/ttyS0"
 
 # Ruta al archivo .env
-load_dotenv(dotenv_path="/home/pi/SAMEE100/scr/.env")
+_project_env = Path(__file__).resolve().parent / ".env"
+load_dotenv(dotenv_path=_project_env)
 
 # Leer variables como enteros
 TIMERCHEQUEOTEMPERATURA = int(os.getenv('TIMERCHEQUEOTEMPERATURA', 60))
@@ -137,6 +139,10 @@ def process_event_queue():
 
     La cola antigua fileventqueue queda deshabilitada en flujo normal.
     """
+
+    if awsaccess.local_only():
+        util.logging.info("[AWS_QUEUE] Modo local: reintentos pausados")
+        return
 
     try:
         from db.samee100_db import contar_pendientes, resumen_cola_aws
@@ -280,6 +286,10 @@ def publicar_o_encolar_payload(payload, origen="medicion"):
         except Exception as exc:
             util.logging.error("[%s] Error guardando medición: %s", origen, type(exc).__name__)
             return "storage_error"
+
+        if awsaccess.local_only():
+            util.logging.info("[%s] Modo local: medición guardada sin publicación", origen)
+            return "local_only"
 
         try:
             if util.check_internet_connection():

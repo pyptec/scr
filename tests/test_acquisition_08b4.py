@@ -62,7 +62,7 @@ class IntegratedCycleTests(unittest.TestCase):
         def queue(client, payload, medicion_id=None):
             db.agregar_a_cola(payload, topic="fixture", medicion_id=medicion_id)
             return "queued"
-        aws = types.SimpleNamespace(publish_mediciones=queue, disconnect_from_aws_iot=lambda c: None)
+        aws = types.SimpleNamespace(publish_mediciones=queue, disconnect_from_aws_iot=lambda c: None, local_only=lambda: False)
         publish = extract("pypmedidores.py", "publicar_o_encolar_payload",
                           {"util": util, "awsaccess": aws, "guardar_medicion": db.guardar_medicion, "marcar_medicion_enviada": db.marcar_medicion_enviada})
         with tempfile.TemporaryDirectory() as td, patch.object(db, "DB_PATH", Path(td) / "test.db"), patch.dict(os.environ, {
@@ -82,7 +82,7 @@ class IntegratedCycleTests(unittest.TestCase):
 class PublicationTests(unittest.TestCase):
     def test_mqtt_requires_explicit_success(self):
         util = types.SimpleNamespace(logging=logging.getLogger("test_aws"))
-        fn = extract("awsaccess.py", "publish_to_topic", {"util": util, "on_publish": lambda *args: None})
+        fn = extract("awsaccess.py", "publish_to_topic", {"util": util, "on_publish": lambda *args: None, "local_only": lambda: False})
         client = Mock()
         for result in (False, None):
             client.publish.return_value = result
@@ -96,7 +96,7 @@ class PublicationTests(unittest.TestCase):
         queue, fallback = Mock(), Mock()
         env = {"os": os, "threading": threading, "Temp": temp, "util": util,
                "reenviar_pendientes_aws": Mock(), "publish_to_topic": Mock(return_value=True),
-               "agregar_a_cola": queue, "fileventqueue": types.SimpleNamespace(agregar_evento=fallback)}
+               "agregar_a_cola": queue, "fileventqueue": types.SimpleNamespace(agregar_evento=fallback), "local_only": lambda: False}
         publish = extract("awsaccess.py", "publish_mediciones", env)
         payload = json.dumps({"d": [{"g": 29, "t": "123", "u": ["61"], "v": ["0"]}]})
         self.assertEqual(publish(object(), payload), "published")
@@ -117,7 +117,7 @@ class PublicationTests(unittest.TestCase):
         env = {"util": util, "os": os, "obtener_pendientes_reintento": db.obtener_pendientes_reintento,
                "marcar_enviado": db.marcar_enviado, "marcar_error": db.marcar_error,
                "descartar_eventos_agotados": db.descartar_eventos_agotados,
-               "limpiar_enviados_antiguos": Mock(), "publish_to_topic": publish}
+               "limpiar_enviados_antiguos": Mock(), "publish_to_topic": publish, "local_only": lambda: False}
         retry = extract("awsaccess.py", "reenviar_pendientes_aws", env)
         payload = json.dumps({"d": [{"g": 30, "t": "123", "u": ["61"], "v": ["0"]}]})
         with tempfile.TemporaryDirectory() as td, patch.object(db, "DB_PATH", Path(td) / "retry.db"):
@@ -137,7 +137,7 @@ class PublicationTests(unittest.TestCase):
         save = Mock(return_value=123)
         mark = Mock()
         aws = types.SimpleNamespace(connect_to_mqtt=Mock(return_value=object()),
-                                    publish_mediciones=Mock(), disconnect_from_aws_iot=Mock())
+                                    publish_mediciones=Mock(), disconnect_from_aws_iot=Mock(), local_only=lambda: False)
         util = types.SimpleNamespace(logging=logging.getLogger("test_publisher"),
                                      check_internet_connection=lambda: True)
         env = {"util": util, "awsaccess": aws, "guardar_medicion": save, "marcar_medicion_enviada": mark}

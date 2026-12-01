@@ -684,6 +684,11 @@ def _publish_ivu(
             )
         )
 
+        if awsaccess.local_only():
+            guardar_medicion(msg, sent_aws=0)
+            util.logging.info("[DOOR] Modo local: evento guardado sin publicación")
+            return
+
         if util.ensure_internet_failover():
 
             cli = awsaccess.connect_to_mqtt()

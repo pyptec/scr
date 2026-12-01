@@ -58,7 +58,16 @@ def recibir_mensaje(payload):
         shared.mensaje_recibido = payload
         print("Mensaje recibido y guardado.")
 
+def local_only():
+    """Modo aislado opcional; un valor no reconocido bloquea por precaución."""
+    value = os.getenv("SAMEE_LOCAL_ONLY", "false").strip().lower()
+    return value not in ("false", "0", "no", "off")
+
+
 def connect_to_aws_iot(client_id, endpoint, root_ca, private_key, certificate, port=8883):
+    if local_only():
+        util.logging.info("[AWS] Modo local: conexión bloqueada")
+        return None
     # Crear el cliente MQTT con el ID del cliente
     #mqtt_client = AWSIoTMQTTClient(client_id + str(random.randrange(255)))
     mqtt_client = AWSIoTMQTTClient(client_id)
@@ -105,6 +114,9 @@ def publish_to_topic(mqtt_client, topic, message, qos=1):
         False -> si no hay cliente o se presentó error
     """
 
+    if local_only():
+        util.logging.info("[AWS] Modo local: publicación bloqueada")
+        return False
     if mqtt_client:
         try:
             mqtt_client.on_publish = on_publish
@@ -132,6 +144,9 @@ def reenviar_pendientes_aws(mqtt_client, limit=50):
     Si falla, incrementa attempts y mantiene el evento como pending.
     """
 
+    if local_only():
+        util.logging.info("[AWS_QUEUE] Modo local: reintentos pausados")
+        return 0
     if not mqtt_client:
         util.logging.info("[AWS_QUEUE] No hay cliente MQTT para reenviar pendientes.")
         return 0
@@ -196,6 +211,8 @@ def disconnect_from_aws_iot(mqtt_client):
     
 # Función para manejar la conexión a AWS IoT
 def connect_to_mqtt():
+    if local_only():
+        return None
     return connect_to_aws_iot(
         os.getenv('CLIENT_ID'),
         os.getenv('ENDPOINT'),
@@ -208,6 +225,9 @@ def connect_to_mqtt():
 # Función para publicar mediciones en AWS IoT
 def publish_mediciones(mqtt_client, mediciones, medicion_id=None):
     """Publica o encola; el resultado confirma solo la aceptación local MQTT."""
+    if local_only():
+        util.logging.info("[AWS] Modo local: medición conservada localmente sin encolar")
+        return "local_only"
     topic = os.getenv("TOPIC")
     hilo = threading.Thread(target=Temp.parpadear_led_500ms)
     hilo.start()
@@ -237,6 +257,9 @@ def publish_mediciones(mqtt_client, mediciones, medicion_id=None):
 
 
 def iniciar_recepcion_mensajes():
+    if local_only():
+        util.logging.info("[AWS] Modo local: recepción MQTT bloqueada")
+        return
     #client_id = os.getenv("CLIENT_ID") + str(random.randrange(255)) #+ str(random.randrange(255))
     client_id = os.getenv("CLIENT_ID")
     endpoint = os.getenv("ENDPOINT")

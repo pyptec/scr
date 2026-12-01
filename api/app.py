@@ -20,7 +20,8 @@ import re
 import urllib.error
 import urllib.request
 
-load_dotenv("/home/pi/SAMEE100/scr/.env")
+_project_env = Path(__file__).resolve().parent.parent / ".env"
+load_dotenv(_project_env)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
