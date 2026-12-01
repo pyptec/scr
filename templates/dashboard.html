@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SAMEE100 Solar</title>
 
     <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
@@ -25,18 +26,33 @@
 
 <div class="container">
 
-    <div class="filtro-tiempo">
-        <label for="rangoTiempo">Rango:</label>
-
-        <select id="rangoTiempo" onchange="cambiarRangoTiempo()">
-            <option value="hora">Última hora</option>
-            <option value="hoy" selected>Hoy</option>
-            <option value="semana">Semana</option>
-            <option value="mes">Mes</option>
-            <option value="anio">Año</option>
-            <option value="todo">Todo</option>
-        </select>
-    </div>
+    <section class="solar-panel" aria-labelledby="solarTitulo">
+        <h2 id="solarTitulo">Resumen energético solar</h2>
+        <p>Comparación de los ME337 · Energía exportada. Su relación con generación está pendiente de validación.</p>
+        <form id="solarFiltro" class="solar-filter">
+            <label>Desde (Colombia)<input type="datetime-local" id="fechaInicioReporte" step="60" required></label>
+            <label>Hasta (Colombia)<input type="datetime-local" id="fechaFinReporte" step="60" required></label>
+            <button type="submit">Consultar</button>
+            <button type="button" id="solarCsv" disabled>Exportar CSV solar</button>
+            <button type="button" id="solarExcel" disabled>Exportar Excel solar</button>
+        </form>
+        <p id="solarPeriodo" aria-live="polite">Seleccione el período y pulse Consultar.</p>
+        <p id="solarEstado" role="status">Sin consulta.</p>
+        <div class="solar-cards">
+            <article><span>Potencia ME337-1</span><strong id="solarP29">--</strong><small id="solarPQ29"></small></article>
+            <article><span>Potencia ME337-2</span><strong id="solarP30">--</strong><small id="solarPQ30"></small></article>
+            <article class="solar-total"><span>Potencia total</span><strong id="solarPT">--</strong><small id="solarPQT"></small></article>
+            <article><span>Exportación ME337-1</span><strong id="solarE29">--</strong><small id="solarEQ29"></small></article>
+            <article><span>Exportación ME337-2</span><strong id="solarE30">--</strong><small id="solarEQ30"></small></article>
+            <article class="solar-total"><span>Exportación total</span><strong id="solarET">--</strong><small id="solarEQT"></small></article>
+        </div>
+        <div class="solar-charts">
+            <div><h3>Potencia activa por rama y total</h3><div class="solar-plot"><canvas id="solarPower"></canvas></div></div>
+            <div><h3>Exportación acumulada del período</h3><div class="solar-plot"><canvas id="solarEnergy"></canvas></div></div>
+            <div><h3>Participación de exportación</h3><p id="solarParticipation">Sin datos comparables.</p><div class="solar-plot"><canvas id="solarPie"></canvas></div></div>
+        </div>
+        <p class="solar-note">Los valores interpolados son estimaciones. La escala y el sentido físico requieren validación en campo.</p>
+    </section>
 
     <div class="cards">
 
@@ -172,17 +188,7 @@
                 </div>
             </div>
 
-        <div class="reporte-selector">
-            <div>
-                <label for="fechaInicioReporte">Desde:</label>
-                <input type="datetime-local" id="fechaInicioReporte">
-            </div>
-
-            <div>
-                <label for="fechaFinReporte">Hasta:</label>
-                <input type="datetime-local" id="fechaFinReporte">
-            </div>
-        </div>
+        <p>El reporte usa el último período consultado arriba.</p>
 
             <div id="listaVariablesReporte" class="lista-variables-reporte">
                 Cargando variables...
@@ -240,7 +246,7 @@
                 >
 
                 <button onclick="exportarUltimosCSV()">
-                    Exportar CSV
+                    Exportar últimos valores CSV
                 </button>
             </div>
         </div>
@@ -349,6 +355,7 @@
 <script src="{{ url_for('static', filename='js/j1939_diagnostics.js') }}"></script>
 <script src="{{ url_for('static', filename='js/j1939_history.js') }}" defer></script>
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+<script src="{{ url_for('static', filename='js/solar_dashboard.js') }}"></script>
 
 </body>
 </html>

@@ -1,6 +1,7 @@
 let chartPrincipal = null;
 let graficaActual = 'potencia';
 let rangoActual = 'hoy';
+let rangoSolarConsultado = null;
 let ultimosValores = [];
 let variablesDisponibles = [];
 let variablesDisponiblesReporte = [];
@@ -126,6 +127,7 @@ function fechaLocalColombiaAUnixUtc(valorDatetimeLocal) {
 ========================= */
 
 function obtenerRangoUnix() {
+    if (rangoSolarConsultado) return rangoSolarConsultado;
     const ahora = Math.floor(Date.now() / 1000);
     const fecha = new Date();
 
@@ -152,28 +154,16 @@ function obtenerRangoUnix() {
 }
 
 async function cambiarRangoTiempo() {
+    rangoSolarConsultado = null;
+    if (typeof limpiarConsultaSolar === 'function') limpiarConsultaSolar();
     rangoActual = document.getElementById('rangoTiempo').value;
     await actualizarTodo();
 }
 
 function obtenerRangoReporte() {
-    const inicioInput = document.getElementById('fechaInicioReporte').value;
-    const finInput = document.getElementById('fechaFinReporte').value;
-
-    const inicio = fechaLocalColombiaAUnixUtc(inicioInput);
-    const fin = fechaLocalColombiaAUnixUtc(finInput);
-
-    if (!inicio || !fin) {
-        alert('Seleccione fecha y hora de inicio y fin del reporte');
-        return null;
-    }
-
-    if (inicio >= fin) {
-        alert('La fecha inicial debe ser menor que la fecha final');
-        return null;
-    }
-
-    return { inicio, fin };
+    if (rangoSolarConsultado) return rangoSolarConsultado;
+    alert('Primero seleccione el período y pulse Consultar.');
+    return null;
 }
 
 function inicializarFechasReporte() {

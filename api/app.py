@@ -1311,6 +1311,108 @@ def obtener_ultimo_valor_periodo(cur, unit_id, inicio, fin, gateway_id, device_i
 
     return float(row["valor"])
     
+@app.route("/api/solar/consolidado")
+def api_solar_consolidado():
+    """08C: intervalo UTC explícito, no interpreta exportación como generación."""
+    from db.solar_consolidado import resumen, optimizar_visual
+    inicio = request.args.get("inicio", type=int)
+    fin = request.args.get("fin", type=int)
+    now = int(time.time())
+    if inicio is None or fin is None or inicio < 0 or fin <= inicio or fin > now or fin - inicio > 366 * 86400:
+        return jsonify({"error": "Rango UTC inválido (máximo 366 días, sin futuro)"}), 400
+    visual = request.args.get('visual', '0')
+    limite = request.args.get('limite_visual', default=1800, type=int)
+    if visual not in ('0','1') or limite is None or not 20 <= limite <= 20000:
+        return jsonify({'error': 'Parámetros visuales inválidos'}), 400
+    conn = get_conn()
+    try:
+        data = resumen(conn, inicio, fin, now)
+        return jsonify(optimizar_visual(data, limite) if visual == '1' else data)
+    finally:
+        conn.close()
+
+@app.route("/api/solar/agrupaciones")
+def api_solar_agrupaciones():
+    from db.solar_consolidado import agrupaciones
+    inicio = request.args.get("inicio", type=int)
+    fin = request.args.get("fin", type=int)
+    tipo = request.args.get("tipo", "dia")
+    now = int(time.time())
+    if (inicio is None or fin is None or inicio < 0 or fin <= inicio or fin > now
+            or fin - inicio > 366 * 86400 or tipo not in ("dia", "mes")):
+        return jsonify({"error": "Rango o agrupación inválida"}), 400
+    conn = get_conn()
+    try:
+        return jsonify(agrupaciones(conn, inicio, fin, tipo, now))
+    finally:
+        conn.close()
+
+
+@app.route("/api/solar/exportar")
+def api_solar_exportar():
+    """CSV/Excel solar con intervalo, calidad y cobertura explícitos."""
+    import csv
+    from io import StringIO
+    from db.solar_consolidado import resumen
+    from db.reporte_excel import crear_reporte_solar_consolidado
+    inicio = request.args.get('inicio', type=int)
+    fin = request.args.get('fin', type=int)
+    formato = request.args.get('formato', 'csv')
+    now = int(time.time())
+    if (inicio is None or fin is None or inicio < 0 or fin <= inicio or fin > now
+            or fin - inicio > 366 * 86400 or formato not in ('csv', 'xlsx')):
+        return jsonify({'error': 'Rango o formato inválido'}), 400
+    conn = get_conn()
+    try:
+        data = resumen(conn, inicio, fin, now, limitar_energia=False)
+    finally:
+        conn.close()
+    columnas = ['inicio_utc', 'fin_utc', 'zona_horaria', 'timestamp_utc', 'device_id',
+                'variable', 'valor', 'unidad', 'calidad', 'metodo', 'cobertura_completa',
+                'serie_energia_reducida', 'control_salto']
+    def filas():
+        yield columnas
+        def fila(timestamp, device, variable, valor, unidad, calidad, metodo=None, cobertura=None):
+            item = data['dispositivos'].get(device)
+            control = item['exportacion_periodo']['control_salto'] if item else 'ver_por_dispositivo'
+            return [inicio, fin, 'America/Bogota', timestamp, device, variable, valor, unidad,
+                    calidad, metodo, cobertura, data['exportacion_serie_limitada'], control]
+        for device in ('29', '30'):
+            item = data['dispositivos'][device]
+            energy = item['exportacion_periodo']
+            yield fila(None, device, 'exportacion_periodo', energy['kwh'], 'kWh',
+                       energy['quality'], energy['metodo'], energy['cobertura']['completa'])
+            for point in item['potencia_serie_kw']:
+                yield fila(point['timestamp_utc'], device, 'potencia', point['valor'], 'kW', 'observada_provisional')
+        yield fila(None, 'total', 'exportacion_periodo', data['exportacion_total_kwh']['valor'], 'kWh',
+                   data['exportacion_total_kwh']['quality'], data['participacion_quality'])
+        for point in data['potencia_total_serie_kw']:
+            yield fila(point['timestamp_utc'], 'total', 'potencia', point['valor'], 'kW', point['quality'])
+        for point in data['exportacion_serie_kwh']:
+            for device in ('29', '30'):
+                yield fila(point['timestamp_utc'], device, 'exportacion_acumulada_periodo',
+                           point['dispositivos_kwh'][device], 'kWh', point['quality'])
+            yield fila(point['timestamp_utc'], 'total', 'exportacion_acumulada_periodo',
+                       point['total_kwh'], 'kWh', point['quality'])
+    if formato == 'xlsx':
+        output = crear_reporte_solar_consolidado(filas())
+        return send_file(output, as_attachment=True, download_name=f'solar_{inicio}_{fin}.xlsx',
+                         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    # Los datos de la consulta ya están cerrados; una desconexión cancela solo el generador.
+    from flask import Response
+    def csv_stream():
+        yield '\ufeff'
+        text = StringIO(newline='')
+        writer = csv.writer(text)
+        for row in filas():
+            text.seek(0)
+            text.truncate(0)
+            writer.writerow(row)
+            yield text.getvalue()
+    return Response(csv_stream(), mimetype='text/csv',
+                    headers={'Content-Disposition': f'attachment; filename="solar_{inicio}_{fin}.csv"'})
+
+
 if __name__ == "__main__":
 
     app.run(

@@ -1097,3 +1097,47 @@ def unidad_visual_reporte(unit_id, unidad_original):
         return "kVAr"
 
     return unidad_original
+
+def crear_reporte_solar_consolidado(filas, max_filas=1_048_576):
+    """Escribe por lotes implícitos; divide hojas antes del límite XLSX.
+
+    max_filas incluye la cabecera repetida en cada hoja.
+    """
+    from openpyxl.cell import WriteOnlyCell
+    if not 2 <= max_filas <= 1_048_576:
+        raise ValueError('Límite de filas Excel inválido')
+    iterator = iter(filas)
+    header = next(iterator)
+    wb = Workbook(write_only=True)
+    def nueva_hoja(number):
+        ws = wb.create_sheet('Solar consolidado' if number == 1 else f'Solar {number}')
+        ws.freeze_panes = 'A2'
+        for index, title in enumerate(header, 1):
+            ws.column_dimensions[get_column_letter(index)].width = min(42, max(14, len(str(title)) + 2))
+        cells = []
+        for title in header:
+            cell = WriteOnlyCell(ws, value=title)
+            cell.font = Font(bold=True, color='FFFFFF')
+            cell.fill = PatternFill('solid', fgColor='0F3B63')
+            cells.append(cell)
+        ws.append(cells)
+        return ws
+    ws = nueva_hoja(1)
+    count = 1
+    sheet = 1
+    try:
+        for row in iterator:
+            if count == max_filas:
+                ws.auto_filter.ref = f'A1:{get_column_letter(len(header))}{count}'
+                sheet += 1
+                ws = nueva_hoja(sheet)
+                count = 1
+            ws.append(list(row))
+            count += 1
+        ws.auto_filter.ref = f'A1:{get_column_letter(len(header))}{count}'
+        output = BytesIO()
+        wb.save(output)
+        output.seek(0)
+        return output
+    finally:
+        wb.close()

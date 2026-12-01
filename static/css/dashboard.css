@@ -596,3 +596,28 @@ button:hover,
 .j1939-diagnostics select { margin-left: 8px; padding: 6px; }
 .j1939-note { color: #667; font-size: 0.9rem; line-height: 1.5; }
 .j1939-diagnostics strong { overflow-wrap: anywhere; }
+
+.solar-panel { background:#fff; border-radius:14px; padding:22px; margin-bottom:24px; box-shadow:0 4px 12px rgba(0,0,0,.08); }
+.solar-panel h2 { margin:0 0 8px; color:#0f3b63; }
+.solar-filter { display:flex; flex-wrap:wrap; gap:12px; align-items:end; margin:18px 0; }
+.solar-filter label { display:flex; flex-direction:column; gap:5px; font-weight:600; }
+.solar-filter input,.solar-filter button { border:1px solid #a9b9c8; border-radius:7px; padding:10px; background:#fff; }
+.solar-filter button { background:#0f3b63; color:white; cursor:pointer; }
+.solar-filter button:disabled { opacity:.5; cursor:not-allowed; }
+.solar-cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.solar-cards article { border:1px solid #dce5ed; border-radius:10px; padding:15px; display:flex; flex-direction:column; gap:6px; }
+.solar-cards strong { color:#0f3b63; font-size:1.6rem; }
+.solar-cards small,.solar-note { color:#526577; line-height:1.45; }
+.solar-total { background:#edf6fb; border-color:#87b9d1 !important; }
+.solar-charts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-top:20px; }
+.solar-charts > div { border:1px solid #e1e9f0; border-radius:10px; padding:15px; min-width:0; }
+.solar-charts h3 { margin:0 0 10px; color:#24435b; font-size:1rem; }
+.solar-plot { position:relative; height:280px; }
+@media(max-width:760px) { .solar-cards { grid-template-columns:repeat(2,minmax(0,1fr)); } .solar-charts { grid-template-columns:1fr; } .solar-filter label { flex:1 1 100%; } }
+@media(max-width:420px) { .solar-cards { grid-template-columns:1fr; } .container { padding:12px; } }
+
+.tabla-box { overflow-x:auto; }
+@media(max-width:760px) { .variable-selector select { min-width:0; width:100%; } .solar-filter input { width:100%; min-width:0; } }
+
+/* Evita que el ancho intrínseco de canvas desborde pantallas estrechas. */
+.solar-plot canvas, #chartPrincipal { max-width: 100%; }
