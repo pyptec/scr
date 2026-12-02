@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>SAMEE100 Solar</title>
+    <title>SAMEE200 — Gestión energética</title>
     <link rel="icon" type="image/jpeg" href="{{ url_for('static', filename='img/pyp_logo.jpg') }}">
 
     <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
@@ -22,7 +22,8 @@
             class="logo-pyp"
         >
 
-        <span>SAMEE100 Solar - Dashboard Energético</span>
+        <button class="menu-toggle" type="button" aria-controls="dashboard-nav" aria-expanded="false">☰ <span>Menú</span></button>
+        <div><strong>SAMEE200 — Gestión energética</strong><br><small>ALKOSTO | Sistema de supervisión solar</small></div>
     </div>
 </header>
 
@@ -35,8 +36,8 @@
             <label>Desde (Colombia)<input type="datetime-local" id="fechaInicioReporte" step="60" required></label>
             <label>Hasta (Colombia)<input type="datetime-local" id="fechaFinReporte" step="60" required></label>
             <button type="submit">Consultar</button>
-            <button type="button" id="solarCsv" disabled>Exportar CSV solar</button>
-            <button type="button" id="solarExcel" disabled>Exportar Excel solar</button>
+            <button type="button" id="solarCsv" hidden disabled>Exportar CSV solar</button>
+            <button type="button" id="solarExcel" hidden disabled>Exportar Excel solar</button>
         </form>
         <div class="solar-tarifa">
             <label for="solarTarifa">Tarifa energética de referencia (COP/kWh)</label>

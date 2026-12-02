@@ -46,6 +46,12 @@ try:
   assert page.request.get(base+'/dashboard/invalida').status==404
   page.set_viewport_size({'width':390,'height':900})
   for name in ('resumen','detalle','economico','calidad','reportes'):
+   assert not page.locator('#dashboard-nav').is_visible()
+   page.locator('.menu-toggle').click()
+   assert page.locator('#dashboard-nav').is_visible()
+   if name == 'resumen':
+    mobile_menu=ROOT/'docs/bitacora'/f'08c14_demo_{run}_menu_movil.png'
+    with mobile_menu.open('xb') as f: f.write(page.screenshot(full_page=False))
    page.locator('#tab-'+name).click(); page.wait_for_load_state('load')
    page.wait_for_function("document.getElementById('solarEstado').textContent.includes('Consulta cargada')",timeout=30000)
    assert page.evaluate('document.documentElement.clientWidth===document.documentElement.scrollWidth')

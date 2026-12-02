@@ -653,3 +653,22 @@ button:hover,
 @media(max-width:900px){.resumen-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.resumen-graficas{grid-template-columns:1fr}}
 @media(max-width:480px){.vista-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.vista-nav a{display:inline-block;text-align:center;text-decoration:none;padding:10px 6px;font-size:.8rem}.resumen-kpis,.economic-kpis{grid-template-columns:1fr}.vista-panel{padding-top:20px}.resumen-graficas>div{padding:12px}}
 .demo-banner{background:#ffe28b;color:#252525;font-weight:700;text-align:center;padding:12px}
+
+/* Navegación lateral 08C.14 */
+.main-header{margin-left:240px}
+.header-left strong{font-size:1.12rem}.header-left small{font-size:.8rem;font-weight:400}
+.menu-toggle{display:none}
+.vista-nav{position:fixed;z-index:20;left:0;top:0;bottom:0;width:240px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;margin:0;padding:32px 14px;background:#103b5b;border:0;overflow-y:auto}
+.vista-nav::before{content:'SAMEE200';color:#fff;font-size:1.2rem;font-weight:700;letter-spacing:.06em;padding:8px 12px 24px}
+.vista-nav a{display:block;text-align:left;border:0;background:transparent;color:#dcecf4;border-radius:8px;padding:13px 12px}
+.vista-nav a[aria-current=page]{background:#fff;color:#103b5b}
+.container{margin-left:240px;max-width:none;min-width:0}
+.vista-panel{padding-top:4px}.consulta-solar{border:1px solid #dce8ef;border-radius:10px;padding:4px 14px;margin:16px 0;color:#526b7c}
+.consulta-solar p{margin:8px 0}.solar-filter [hidden]{display:none}
+@media(max-width:760px){
+ .main-header,.container{margin-left:0}
+ .main-header .menu-toggle{display:inline-flex;align-items:center;gap:6px;border:1px solid #b7d0dc;border-radius:6px;background:#fff;color:#103b5b;padding:9px;cursor:pointer}
+ .vista-nav{display:none;top:auto;bottom:auto;position:absolute;width:min(290px,calc(100% - 24px));max-height:70vh;margin:8px 12px;padding:12px;box-shadow:0 8px 24px #0004}
+ .vista-nav.is-open{display:flex}.vista-nav::before{display:none}
+ .header-left{flex-wrap:wrap}.container{width:auto}
+}

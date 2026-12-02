@@ -1,7 +1,7 @@
 # REGLAS PERMANENTES SAMEE200 ALKOSTO
 
 ## 1. Lectura obligatoria de bitácora
-Antes de cualquier actividad del proyecto, leer íntegramente `docs/bitacora/2026-12-01_samee200_alkosto_08c.md`. Esta regla aplica a nuevas fases, continuaciones, correcciones, auditorías, pruebas, cambios de código y documentación y preparación de despliegues. No sustituir la lectura por resúmenes ni por la última sección. No eliminar ni flexibilizar esta regla.
+En cada intervención leer los últimos cinco prompts completos y sus resultados, incluidos avances, decisiones, errores y pendientes, en `docs/bitacora/2026-12-01_samee200_alkosto_08c.md`. Leer las instrucciones vigentes de AGENTS.md, consultar secciones anteriores cuando exista una dependencia técnica y verificar el estado real del código y Git. No asumir que un prompt anterior se implementó sin evidencia. Leer íntegramente la bitácora cuando la tarea lo requiera expresamente.
 
 ## 2. Continuidad arquitectónica
 Preservar el concepto original, arquitectura, decisiones técnicas y funcionalidades aprobadas. Informar contradicciones antes de introducir cambios que alteren el concepto.

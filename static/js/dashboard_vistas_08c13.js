@@ -8,7 +8,11 @@
     const section = location.pathname.split('/').filter(Boolean).pop();
     const initial = Math.max(0, ids.indexOf(section));
     const nav = document.createElement('nav');
-    nav.className = 'vista-nav'; nav.setAttribute('aria-label', 'Secciones del dashboard');
+    nav.className = 'vista-nav'; nav.id = 'dashboard-nav'; nav.setAttribute('aria-label', 'Secciones del dashboard');
+    document.body.insertBefore(nav, document.querySelector('.container'));
+    const toggle = document.querySelector('.menu-toggle');
+    toggle.addEventListener('click', () => { const open = nav.classList.toggle('is-open'); toggle.setAttribute('aria-expanded', String(open)); });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape' && nav.classList.contains('is-open')) { nav.classList.remove('is-open'); toggle.setAttribute('aria-expanded', 'false'); toggle.focus(); } });
     const panes = ids.map((id, i) => {
         const pane = document.createElement('section');
         pane.id = `vista-${id}`; pane.className = 'vista-panel'; pane.hidden = i !== initial;
@@ -22,7 +26,10 @@
     const grid = solar.querySelector('.solar-charts');
     const graphs = Array.from(grid.children);
     const container = document.querySelector('.container');
-    solar.append(nav, panels);
+    solar.append(panels);
+    solar.querySelector('#solarTitulo').hidden = true;
+    solar.querySelector('#solarTitulo + p').hidden = true;
+    solar.querySelectorAll(':scope > .solar-note').forEach(node => { node.hidden = true; });
     const intro = document.createElement('div'); intro.className = 'resumen-heading';
     intro.innerHTML = '<div><span class="vista-eyebrow">SAMEE200 · MONITOREO SOLAR</span><h2>Resumen energético</h2><p>Una vista del período consultado, su valoración y la calidad disponible.</p></div>';
     const kpis = document.createElement('div'); kpis.className = 'resumen-kpis';
@@ -33,6 +40,10 @@
     econPie.innerHTML = '<h3>Participación económica estimada</h3><p id="participacionEconomicaTexto">Sin datos comparables.</p><div class="solar-plot"><canvas id="participacionEconomica"></canvas></div><small>Con una tarifa común positiva, la participación coincide con la energética.</small>';
     summaryGrid.append(graphs[0], graphs[1], graphs[3], econPie);
     panes[0].append(intro, kpis, summaryGrid);
+    const controls = document.createElement('div'); controls.className = 'consulta-solar';
+    controls.append($('solarFiltro'), solar.querySelector('.solar-tarifa'), $('solarPeriodo'), $('solarEstado'));
+    panels.before(controls);
+    if (initial === 0) kpis.after(controls);
     const detailTitle = document.createElement('div'); detailTitle.innerHTML = '<span class="vista-eyebrow">MEDICIÓN POR RAMA</span><h2>Detalle energético</h2><p>Lecturas y exportación por dispositivo. La energía positiva conserva su significado original en las variables y reportes existentes.</p>';
     const detailTable = document.createElement('div');
     detailTable.className = 'tabla-box mt';
