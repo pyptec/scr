@@ -491,7 +491,9 @@ def api_serie(unit_id):
     }
 @app.route("/dashboard")
 def dashboard():
-    return render_template("dashboard.html", j1939_enabled=_j1939_enabled())
+    from db.solar_economico import tarifa, MAX_TARIFF, MAX_CENTS
+    rate, _ = tarifa()
+    return render_template("dashboard.html", j1939_enabled=_j1939_enabled(), tarifa_solar=str(rate), tarifa_max=str(MAX_TARIFF), limite_centavos=str(MAX_CENTS))
 
 @app.route("/api/energia/dia")
 def api_energia_dia():
@@ -1315,6 +1317,7 @@ def obtener_ultimo_valor_periodo(cur, unit_id, inicio, fin, gateway_id, device_i
 def api_solar_consolidado():
     """08C: intervalo UTC explícito, no interpreta exportación como generación."""
     from db.solar_consolidado import resumen, optimizar_visual
+    from db.solar_economico import tarifa, valoracion
     inicio = request.args.get("inicio", type=int)
     fin = request.args.get("fin", type=int)
     now = int(time.time())
@@ -1324,10 +1327,17 @@ def api_solar_consolidado():
     limite = request.args.get('limite_visual', default=1800, type=int)
     if visual not in ('0','1') or limite is None or not 20 <= limite <= 20000:
         return jsonify({'error': 'Parámetros visuales inválidos'}), 400
+    try:
+        rate, source = tarifa(request.args.get('tarifa_cop_kwh'))
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
     conn = get_conn()
     try:
         data = resumen(conn, inicio, fin, now)
-        return jsonify(optimizar_visual(data, limite) if visual == '1' else data)
+        if visual == '1':
+            data = optimizar_visual(data, limite)
+        data['economico'] = valoracion(data, rate, source)
+        return jsonify(data)
     finally:
         conn.close()
 
@@ -1355,6 +1365,7 @@ def api_solar_exportar():
     from io import StringIO
     from db.solar_consolidado import resumen
     from db.reporte_excel import crear_reporte_solar_consolidado
+    from db.solar_economico import tarifa, importe
     inicio = request.args.get('inicio', type=int)
     fin = request.args.get('fin', type=int)
     formato = request.args.get('formato', 'csv')
@@ -1362,6 +1373,13 @@ def api_solar_exportar():
     if (inicio is None or fin is None or inicio < 0 or fin <= inicio or fin > now
             or fin - inicio > 366 * 86400 or formato not in ('csv', 'xlsx')):
         return jsonify({'error': 'Rango o formato inválido'}), 400
+    economic = request.args.get('economico', '0')
+    if economic not in ('0', '1'):
+        return jsonify({'error': 'Modalidad económica inválida'}), 400
+    try:
+        rate, source = tarifa(request.args.get('tarifa_cop_kwh')) if economic == '1' else (None, None)
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
     conn = get_conn()
     try:
         data = resumen(conn, inicio, fin, now, limitar_energia=False)
@@ -1370,13 +1388,20 @@ def api_solar_exportar():
     columnas = ['inicio_utc', 'fin_utc', 'zona_horaria', 'timestamp_utc', 'device_id',
                 'variable', 'valor', 'unidad', 'calidad', 'metodo', 'cobertura_completa',
                 'serie_energia_reducida', 'control_salto']
+    if economic == '1':
+        columnas += ['tarifa_cop_kwh', 'moneda', 'valor_cop', 'naturaleza', 'fuente_tarifa']
     def filas():
         yield columnas
         def fila(timestamp, device, variable, valor, unidad, calidad, metodo=None, cobertura=None):
             item = data['dispositivos'].get(device)
             control = item['exportacion_periodo']['control_salto'] if item else 'ver_por_dispositivo'
-            return [inicio, fin, 'America/Bogota', timestamp, device, variable, valor, unidad,
-                    calidad, metodo, cobertura, data['exportacion_serie_limitada'], control]
+            result = [inicio, fin, 'America/Bogota', timestamp, device, variable, valor, unidad,
+                      calidad, metodo, cobertura, data['exportacion_serie_limitada'], control]
+            if economic == '1':
+                economic_value = importe(valor, rate) if unidad == 'kWh' else None
+                nature = 'estimacion_exportacion_fuera_de_rango' if unidad == 'kWh' and valor is not None and economic_value is None else 'estimacion_exportacion'
+                result += [str(rate), 'COP', economic_value, nature, source]
+            return result
         for device in ('29', '30'):
             item = data['dispositivos'][device]
             energy = item['exportacion_periodo']

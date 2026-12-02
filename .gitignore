@@ -99,3 +99,7 @@ data/j1939_captures/
 *.sqlite-shm
 *.sqlite3-wal
 *.sqlite3-shm
+
+# Configuración local y ejemplos permitidos
+.env.*
+!.env.example

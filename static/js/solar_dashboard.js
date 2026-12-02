@@ -24,6 +24,7 @@
     }
     function reset(message) {
         clearCharts();
+        if (window.solarEconomico) window.solarEconomico.clear();
         ['solarP29','solarP30','solarPT','solarE29','solarE30','solarET'].forEach(id => $(id).textContent = '--');
         ['solarPQ29','solarPQ30','solarPQT','solarEQ29','solarEQ30','solarEQT'].forEach(id => $(id).textContent = '');
         $('solarParticipation').textContent = 'Sin datos comparables.';
@@ -97,7 +98,9 @@
         if (start === null || end === null || start >= end || end > Date.now()/1000 || end-start > 366*86400) { reset('Seleccione un rango válido de hasta 366 días, sin fechas futuras.'); return; }
         const id=++requestId; range=null; reset('Consultando…');
         try {
-            const response=await fetch(`/api/solar/consolidado?inicio=${start}&fin=${end}&visual=1`);
+            if (window.solarEconomico && !window.solarEconomico.valid()) { $("solarEstado").textContent="Tarifa inválida."; return; }
+            const extra = window.solarEconomico ? window.solarEconomico.query() : "";
+            const response=await fetch(`/api/solar/consolidado?inicio=${start}&fin=${end}&visual=1${extra}`);
             if (!response.ok) throw new Error('No se pudo consultar el período.');
             const data=await response.json();
             if (id !== requestId) return;
@@ -105,16 +108,20 @@
             $('solarPeriodo').textContent = `${date(start)} — ${date(end)} · Colombia · fin exclusivo`;
             const drawStarted=performance.now();
             const ms=draw(data);
+            if (window.solarEconomico) window.solarEconomico.setData(data);
             $('solarEstado').dataset.renderMs = String(Math.round(ms));
             $('solarEstado').dataset.processMs = String(Math.round(Math.max(0, performance.now()-drawStarted-ms)));
             $('solarEstado').textContent = `Consulta cargada · participación ${data.participacion_quality} · escala de potencia provisional`;
-            $('solarCsv').disabled = $('solarExcel').disabled = false;
+            $('solarCsv').disabled = $('solarExcel').disabled = Boolean(window.solarEconomico && !window.solarEconomico.valid());
             if (typeof actualizarTodo === 'function') actualizarTodo();
         } catch (error) { if (id===requestId) reset(error.message); }
     });
     ['fechaInicioReporte','fechaFinReporte'].forEach(id=>$(id).addEventListener('input',()=>{requestId++; range=null; rangoSolarConsultado=null; reset('Fechas editadas: pulse Consultar.');}));
     for (const [id,format] of [['solarCsv','csv'],['solarExcel','xlsx']]) $(id).addEventListener('click',()=>{
-        if (range) window.location.href=`/api/solar/exportar?inicio=${range.inicio}&fin=${range.fin}&formato=${format}`;
+        if (range && (!window.solarEconomico || window.solarEconomico.valid())) {
+            const extra=window.solarEconomico ? window.solarEconomico.exportQuery() : "";
+            window.location.href=`/api/solar/exportar?inicio=${range.inicio}&fin=${range.fin}&formato=${format}${extra}`;
+        }
     });
     const now=Date.now(); $('fechaInicioReporte').value=localInput(now-3600000); $('fechaFinReporte').value=localInput(now);
 })();

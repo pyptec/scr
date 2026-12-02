@@ -1132,7 +1132,14 @@ def crear_reporte_solar_consolidado(filas, max_filas=1_048_576):
                 sheet += 1
                 ws = nueva_hoja(sheet)
                 count = 1
-            ws.append(list(row))
+            values = list(row)
+            if 'valor_cop' in header:
+                index = header.index('valor_cop')
+                if values[index] is not None:
+                    cell = WriteOnlyCell(ws, value=values[index])
+                    cell.number_format = '"COP" #,##0.00'
+                    values[index] = cell
+            ws.append(values)
             count += 1
         ws.auto_filter.ref = f'A1:{get_column_letter(len(header))}{count}'
         output = BytesIO()

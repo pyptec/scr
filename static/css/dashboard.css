@@ -621,3 +621,11 @@ button:hover,
 
 /* Evita que el ancho intrínseco de canvas desborde pantallas estrechas. */
 .solar-plot canvas, #chartPrincipal { max-width: 100%; }
+
+.solar-tarifa { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:12px 0; }
+.solar-tarifa input { width:160px; max-width:100%; padding:8px; border:1px solid #a9b9c8; border-radius:7px; }
+.solar-tarifa button { padding:8px; border:1px solid #a9b9c8; border-radius:7px; background:#fff; cursor:pointer; }
+.solar-tarifa small { color:#526577; }
+.solar-cards small strong { color:#0f3b63; font-size:1em; }
+
+.solar-tarifa button { color:#0f3b63; }
