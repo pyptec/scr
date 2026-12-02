@@ -672,3 +672,21 @@ button:hover,
  .vista-nav.is-open{display:flex}.vista-nav::before{display:none}
  .header-left{flex-wrap:wrap}.container{width:auto}
 }
+
+/* Identidad de cabecera 08C.15 */
+.main-header{padding:15px 28px;background:linear-gradient(110deg,#0f3b63,#174d70);box-shadow:0 3px 12px #092a4020}
+.header-left{justify-content:space-between;gap:16px;min-width:0}
+.header-identity{display:flex;align-items:center;gap:20px;min-width:0}
+.logo-pyp{display:block;width:128px;height:auto;flex:none;padding:0;border-radius:8px;object-fit:contain}
+.header-titles{display:flex;flex-direction:column;gap:5px;min-width:0}
+.header-left .header-titles strong{font-size:1.3rem;line-height:1.2;letter-spacing:.01em}
+.header-left .header-titles small{font-size:.85rem;line-height:1.35;color:#d4e7f1}
+@media(max-width:760px){
+ .main-header{padding:12px 16px}
+ .header-left{flex-wrap:nowrap;align-items:flex-start;gap:10px}
+ .header-identity{gap:10px;align-items:flex-start}
+ .logo-pyp{width:88px}
+ .header-left .header-titles strong{font-size:.96rem}
+ .header-left .header-titles small{font-size:.72rem}
+ .main-header .menu-toggle{flex:none;font-size:.78rem;padding:8px}
+}
