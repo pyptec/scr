@@ -1,0 +1,94 @@
+/* Reorganiza componentes existentes sin volver a consultar datos. */
+(() => {
+    const $ = id => document.getElementById(id);
+    const solar = document.querySelector('.solar-panel');
+    if (!solar || !$('solarFiltro')) return;
+    const labels = ['Resumen energético', 'Detalle energético', 'Análisis económico', 'Calidad y diagnóstico', 'Reportes y exportaciones'];
+    const ids = ['resumen', 'detalle', 'economico', 'calidad', 'reportes'];
+    const nav = document.createElement('nav');
+    nav.className = 'vista-nav'; nav.setAttribute('aria-label', 'Secciones del dashboard');
+    const panes = ids.map((id, i) => {
+        const pane = document.createElement('section');
+        pane.id = `vista-${id}`; pane.className = 'vista-panel'; pane.hidden = i !== 0;
+        pane.setAttribute('aria-labelledby', `tab-${id}`);
+        const button = document.createElement('button'); button.type = 'button'; button.id = `tab-${id}`;
+        button.textContent = labels[i]; button.setAttribute('aria-controls', pane.id); button.setAttribute('aria-pressed', String(i === 0));
+        button.addEventListener('click', () => activate(i)); nav.append(button); return pane;
+    });
+    const panels = document.createElement('div'); panels.className = 'vistas'; panels.append(...panes);
+    const cards = solar.querySelector('.solar-cards');
+    const grid = solar.querySelector('.solar-charts');
+    const graphs = Array.from(grid.children);
+    const container = document.querySelector('.container');
+    solar.append(nav, panels);
+    const intro = document.createElement('div'); intro.className = 'resumen-heading';
+    intro.innerHTML = '<div><span class="vista-eyebrow">SAMEE200 · MONITOREO SOLAR</span><h2>Resumen energético</h2><p>Una vista del período consultado, su valoración y la calidad disponible.</p></div>';
+    const kpis = document.createElement('div'); kpis.className = 'resumen-kpis';
+    kpis.innerHTML = '<article><span>Exportación del período</span><strong data-copy="solarET">Sin datos</strong><small data-copy="solarEQT"></small></article><article><span>Valor económico estimado</span><strong data-copy="solarVT">Sin datos</strong><small>Tarifa de referencia · COP</small></article><article><span>Potencia total</span><strong data-copy="solarPT">Sin datos</strong><small data-copy="solarPQT"></small></article><article><span>Calidad de información</span><strong data-copy="solarEQT">Sin consulta</strong><small data-copy="solarTarifaEstado"></small></article>';
+    const summaryGrid = document.createElement('div'); summaryGrid.className = 'resumen-graficas';
+    graphs[0].classList.add('grafica-principal'); graphs[1].classList.add('grafica-principal');
+    const econPie = document.createElement('div'); econPie.className = 'participacion-economica';
+    econPie.innerHTML = '<h3>Participación económica estimada</h3><p id="participacionEconomicaTexto">Sin datos comparables.</p><div class="solar-plot"><canvas id="participacionEconomica"></canvas></div><small>Con una tarifa común positiva, la participación coincide con la energética.</small>';
+    summaryGrid.append(graphs[0], graphs[1], graphs[3], econPie);
+    panes[0].append(intro, kpis, summaryGrid);
+    const detailTitle = document.createElement('div'); detailTitle.innerHTML = '<span class="vista-eyebrow">MEDICIÓN POR RAMA</span><h2>Detalle energético</h2><p>Lecturas y exportación por dispositivo. La energía positiva conserva su significado original en las variables y reportes existentes.</p>';
+    const detailTable = document.createElement('div');
+    detailTable.className = 'tabla-box mt';
+    detailTable.innerHTML = '<h3>Mediciones energéticas por rama</h3><p>La energía activa positiva no está disponible en el consolidado solar; consulte las variables existentes. No se confunde con la exportación.</p><table class="tabla-valores"><thead><tr><th>Rama</th><th>Potencia actual</th><th>Exportación del período</th><th>Calidad y cobertura</th></tr></thead><tbody><tr><td>ME337-1</td><td data-copy="solarP29">Sin datos</td><td data-copy="solarE29">Sin datos</td><td data-copy="solarEQ29">Sin datos</td></tr><tr><td>ME337-2</td><td data-copy="solarP30">Sin datos</td><td data-copy="solarE30">Sin datos</td><td data-copy="solarEQ30">Sin datos</td></tr></tbody></table>';
+    panes[1].append(detailTitle, cards, detailTable);
+    const economicTitle = document.createElement('div'); economicTitle.innerHTML = '<span class="vista-eyebrow">VALORACIÓN DE REFERENCIA</span><h2>Análisis económico</h2><p>Estimación del valor de la energía exportada; no representa necesariamente ahorro facturado ni ingresos.</p>';
+    const economicCards = document.createElement('div'); economicCards.className = 'resumen-kpis economic-kpis';
+    economicCards.innerHTML = '<article><span>ME337-1</span><strong data-copy="solarV29">Sin datos</strong><small data-copy="solarEQ29"></small></article><article><span>ME337-2</span><strong data-copy="solarV30">Sin datos</strong><small data-copy="solarEQ30"></small></article><article><span>Total estimado</span><strong data-copy="solarVT">Sin datos</strong><small data-copy="solarTarifaEstado"></small></article>';
+    const economicShare = document.createElement('div');
+    economicShare.className = 'participacion-economica';
+    economicShare.innerHTML = '<h3>Participación económica por rama</h3><p data-copy="participacionEconomicaTexto">Sin datos comparables.</p><small>Con tarifa común positiva coincide con la participación energética válida.</small>';
+    panes[2].append(economicTitle, economicCards, economicShare, graphs[2]);
+    const qualityTitle = document.createElement('div'); qualityTitle.innerHTML = '<span class="vista-eyebrow">ESTADO Y COBERTURA</span><h2>Calidad y diagnóstico</h2><p>Las ausencias o lagunas no confirman una falla física. Las lecturas antiguas no representan potencia actual.</p>';
+    const quality = document.createElement('div'); quality.className = 'resumen-kpis';
+    quality.innerHTML = '<article><span>ME337-1</span><strong data-copy="solarPQ29">Sin datos</strong><small data-copy="solarEQ29"></small></article><article><span>ME337-2</span><strong data-copy="solarPQ30">Sin datos</strong><small data-copy="solarEQ30"></small></article><article><span>Consolidado</span><strong data-copy="solarEQT">Sin datos</strong><small data-copy="solarEstado"></small></article>';
+    const coverage = document.createElement('div'); coverage.className = 'resumen-kpis';
+    coverage.innerHTML = '<article><span>Cobertura y estado ME337-1</span><strong data-copy="solarEQ29">Sin datos</strong></article><article><span>Cobertura y estado ME337-2</span><strong data-copy="solarEQ30">Sin datos</strong></article><article><span>Período consultado</span><strong data-copy="solarPeriodo">Sin consulta</strong><small>No se dispone de porcentaje numérico de cobertura.</small></article>';
+    panes[3].append(qualityTitle, quality, coverage);
+    const reportsTitle = document.createElement('div'); reportsTitle.innerHTML = '<span class="vista-eyebrow">DATOS Y DESCARGAS</span><h2>Reportes y exportaciones</h2><p>Las descargas solares usan el último período consultado y la tarifa seleccionada.</p>';
+    const exportsPanel = document.createElement('div');
+    exportsPanel.innerHTML = '<h3>Exportaciones del período</h3><p>La exportación económica incluye la tarifa de referencia y los importes estimados.</p><div class="solar-filter"><button type="button" id="descargarEnergiaCsv" disabled>CSV energético</button><button type="button" id="descargarEnergiaExcel" disabled>Excel energético</button><button type="button" id="descargarEconomicoCsv" disabled>CSV económico</button><button type="button" id="descargarEconomicoExcel" disabled>Excel económico</button></div>';
+    panes[4].append(reportsTitle, exportsPanel);
+    const exportButtons = ['descargarEnergiaCsv','descargarEnergiaExcel','descargarEconomicoCsv','descargarEconomicoExcel'];
+    function syncExports() { exportButtons.forEach(id => { $(id).disabled = $('solarCsv').disabled; }); }
+    new MutationObserver(syncExports).observe($('solarCsv'), {attributes:true,attributeFilter:['disabled']});
+    for (const [id, format] of [['descargarEnergiaCsv','csv'],['descargarEnergiaExcel','xlsx']]) {
+        $(id).addEventListener('click', () => {
+            if (typeof rangoSolarConsultado !== 'undefined' && rangoSolarConsultado && !$('solarCsv').disabled) {
+                window.location.href = `/api/solar/exportar?inicio=${rangoSolarConsultado.inicio}&fin=${rangoSolarConsultado.fin}&formato=${format}`;
+            }
+        });
+    }
+    $('descargarEconomicoCsv').addEventListener('click', () => $('solarCsv').click());
+    $('descargarEconomicoExcel').addEventListener('click', () => $('solarExcel').click());
+    syncExports();
+    const move = (selector, pane) => { const node = container.querySelector(selector); if (node) pane.append(node); };
+    move('.cards', panes[1]); move('.panel-graficas', panes[1]); move('.chart-box.mt', panes[1]);
+    move('.estado-gateway-box', panes[3]); move('#j1939Section', panes[3]);
+    move(':scope > .panel-reportes', panes[4]); move(':scope > .tabla-box.mt', panes[4]);
+    let economicChart = null;
+    function sync() {
+        document.querySelectorAll('[data-copy]').forEach(node => { const source = $(node.dataset.copy); if (source) node.textContent = source.textContent || 'Sin datos'; });
+        const source = window.Chart && Chart.getChart('solarPie');
+        const text = $('participacionEconomicaTexto');
+        const input = $('solarTarifa');
+        const rate = input && input.value.trim().replace(/\./g, '').replace(',', '.');
+        const usableRate = input && window.solarEconomico && window.solarEconomico.valid() && Number(rate) > 0 && ['solarV29','solarV30','solarVT'].every(id => $(id).textContent.startsWith('COP '));
+        if (economicChart) { economicChart.destroy(); economicChart = null; }
+        if (!source || !usableRate) { text.textContent = 'Participación no disponible: cobertura insuficiente, tarifa cero o valor fuera de rango.'; economicShare.querySelector('p').textContent = text.textContent; return; }
+        text.textContent = `ME337-1: ${$('solarV29').textContent}; ME337-2: ${$('solarV30').textContent}. ${$('solarParticipation').textContent}`;
+        economicShare.querySelector('p').textContent = text.textContent;
+        economicChart = new Chart($('participacionEconomica'), {type:'doughnut',data:{labels:source.data.labels.slice(),datasets:[{data:source.data.datasets[0].data.slice(),backgroundColor:['#167eaa','#ee9b24']}]},options:{responsive:true,maintainAspectRatio:false,animation:false,plugins:{tooltip:{callbacks:{label:context => context.label + ': ' + $(context.dataIndex === 0 ? 'solarV29' : 'solarV30').textContent}}}}});
+    }
+    function activate(index) {
+        panes.forEach((pane, i) => { pane.hidden = i !== index; nav.children[i].setAttribute('aria-pressed', String(i === index)); });
+        requestAnimationFrame(() => { if (window.Chart) panes[index].querySelectorAll('canvas').forEach(canvas => { const chart = Chart.getChart(canvas); if (chart) chart.resize(); }); });
+    }
+    const observer = new MutationObserver(sync);
+    ['solarET','solarEQT','solarVT','solarPT','solarPQT','solarP29','solarPQ29','solarE29','solarEQ29','solarV29','solarP30','solarPQ30','solarE30','solarEQ30','solarV30','solarTarifaEstado','solarParticipation','solarEstado','solarPeriodo'].forEach(id => { const node=$(id); if (node) observer.observe(node,{childList:true,characterData:true,subtree:true}); });
+    sync();
+})();
