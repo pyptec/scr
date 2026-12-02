@@ -617,7 +617,7 @@ button:hover,
 @media(max-width:420px) { .solar-cards { grid-template-columns:1fr; } .container { padding:12px; } }
 
 .tabla-box { overflow-x:auto; }
-@media(max-width:760px) { .variable-selector select { min-width:0; width:100%; } .solar-filter input { width:100%; min-width:0; } }
+@media(max-width:760px) { .variable-selector select { min-width:0; width:100%; flex: 1 1 100%; } .solar-filter input { width:100%; min-width:0; } }
 
 /* Evita que el ancho intrínseco de canvas desborde pantallas estrechas. */
 .solar-plot canvas, #chartPrincipal { max-width: 100%; }
@@ -632,9 +632,9 @@ button:hover,
 
 /* Navegación ejecutiva 08C.13 */
 .vista-nav{display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid #dce5ed;margin:24px 0 0;padding-bottom:12px}
-.vista-nav button{border:1px solid #d7e3ec;background:#f6f9fc;color:#25435b;border-radius:9px;padding:11px 15px;font-weight:600;cursor:pointer}
-.vista-nav button[aria-pressed=true]{background:#0d3654;border-color:#0d3654;color:#fff}
-.vista-nav button:focus-visible{outline:3px solid #e5a338;outline-offset:2px}
+.vista-nav a{display:inline-block;text-align:center;text-decoration:none;border:1px solid #d7e3ec;background:#f6f9fc;color:#25435b;border-radius:9px;padding:11px 15px;font-weight:600;cursor:pointer}
+.vista-nav a[aria-current=page]{background:#0d3654;border-color:#0d3654;color:#fff}
+.vista-nav a:focus-visible{outline:3px solid #e5a338;outline-offset:2px}
 .vista-panel[hidden]{display:none!important}
 .vista-panel{padding:26px 0 8px;min-width:0}
 .vista-panel h2{margin:4px 0 8px;color:#103b5b;font-size:1.55rem}
@@ -651,4 +651,5 @@ button:hover,
 .resumen-graficas small{color:#526b7c}.economic-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
 .vista-panel .solar-cards{margin-top:20px}.vista-panel .tabla-box{overflow-x:auto}
 @media(max-width:900px){.resumen-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.resumen-graficas{grid-template-columns:1fr}}
-@media(max-width:480px){.vista-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.vista-nav button{padding:10px 6px;font-size:.8rem}.resumen-kpis,.economic-kpis{grid-template-columns:1fr}.vista-panel{padding-top:20px}.resumen-graficas>div{padding:12px}}
+@media(max-width:480px){.vista-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.vista-nav a{display:inline-block;text-align:center;text-decoration:none;padding:10px 6px;font-size:.8rem}.resumen-kpis,.economic-kpis{grid-template-columns:1fr}.vista-panel{padding-top:20px}.resumen-graficas>div{padding:12px}}
+.demo-banner{background:#ffe28b;color:#252525;font-weight:700;text-align:center;padding:12px}

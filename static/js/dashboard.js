@@ -14,6 +14,12 @@ let configDashboard = {
     gateway_nombre: "Gateway"
 };
 
+if (document.querySelector('.demo-banner')) {
+    configDashboard.gateway_id = 10;
+    configDashboard.device_id = '29';
+    configDashboard.medidor_nombre = 'ME337-1 SIMULADO';
+}
+
 async function cargarConfigDashboard() {
     try {
         const resp = await fetch("/api/config_dashboard");
@@ -256,13 +262,14 @@ async function mostrarGrafica(tipo) {
 
         const data = await res.json();
 
+        destruirGraficaActual();
         chartPrincipal = new Chart(ctx, {
             type: 'line',
             data: {
                 labels: data.serie.map(x => formatearHoraColombia(x.timestamp_utc)),
                 datasets: [{
                     label: 'Potencia kW',
-                    data: data.serie.map(x => Number(x.valor) / 1000),
+                    data: data.serie.map(x => Number(x.valor) / (document.querySelector('.demo-banner') ? 1 : 1000)),
                     tension: 0.25
                 }]
             }
@@ -279,6 +286,7 @@ async function mostrarGrafica(tipo) {
 
         const data = await res.json();
 
+        destruirGraficaActual();
         chartPrincipal = new Chart(ctx, {
             type: 'bar',
             data: {
@@ -305,6 +313,7 @@ async function mostrarGrafica(tipo) {
         const s8 = data.series["8"] || [];
         const s9 = data.series["9"] || [];
 
+        destruirGraficaActual();
         chartPrincipal = new Chart(ctx, {
             type: 'line',
             data: {
@@ -344,6 +353,7 @@ async function mostrarGrafica(tipo) {
         const s11 = data.series["11"] || [];
         const s12 = data.series["12"] || [];
 
+        destruirGraficaActual();
         chartPrincipal = new Chart(ctx, {
             type: 'line',
             data: {
@@ -461,6 +471,7 @@ async function graficarVariableSeleccionada(mostrarAlertas = true) {
 
         const unidad = variableInfo.simbolo || '';
 
+        destruirGraficaActual();
         chartPrincipal = new Chart(ctx, {
             type: 'line',
             data: {

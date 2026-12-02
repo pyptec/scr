@@ -31,7 +31,34 @@ app = Flask(
     static_folder=str(BASE_DIR / "static")
 )
 
+# La demostración solo acepta una base marcada, seleccionada en modo lectura.
+_demo_path = os.environ.get('SAMEE_DEMO_DB')
+DEMO_MODE = bool(_demo_path)
+if DEMO_MODE:
+    _selected_path = os.environ.get('SAMEE_DB_PATH')
+    if not _selected_path or Path(_selected_path).resolve() != Path(_demo_path).resolve():
+        raise RuntimeError('Demostración requiere SAMEE_DB_PATH idéntico a SAMEE_DEMO_DB')
+    _demo_conn = sqlite3.connect(Path(_demo_path).resolve().as_uri() + '?mode=ro', uri=True)
+    try:
+        _marker = _demo_conn.execute('SELECT marker FROM samee_demo_metadata').fetchone()
+        if not _marker or _marker[0] != 'SAMEE200_SIMULACION_08C14':
+            raise RuntimeError('La base no está identificada como demostración')
+    finally:
+        _demo_conn.close()
+
 init_db()
+
+@app.before_request
+def _demo_safety():
+    if not DEMO_MODE:
+        return None
+    if request.method not in ('GET', 'HEAD', 'OPTIONS') or request.path.startswith('/api/j1939/'):
+        return jsonify({'error': 'No disponible en demostración'}), 403
+    if request.path == '/api/estado':
+        return jsonify({'gateway': 'SIMULACIÓN', 'estado_datos': 'SIN DATOS', 'estado_medidor_principal': 'SIN DATOS'})
+    if request.path == '/api/config_dashboard':
+        return jsonify({'gateway_id': 10, 'device_id': '29', 'source_type': 'device', 'medidor_nombre': 'ME337-1 SIMULADO', 'gateway_nombre': 'SIMULACIÓN'})
+    return None
 
 
 # J1939 es un proceso separado. Este bloque solo hace proxy a localhost y no
@@ -490,10 +517,23 @@ def api_serie(unit_id):
         "serie": rows
     }
 @app.route("/dashboard")
-def dashboard():
+@app.route("/dashboard/<section>")
+def dashboard(section="resumen"):
+    from flask import abort
+    if section not in {"resumen", "detalle", "economico", "calidad", "reportes"}:
+        abort(404)
     from db.solar_economico import tarifa, MAX_TARIFF, MAX_CENTS
     rate, _ = tarifa()
-    return render_template("dashboard.html", j1939_enabled=_j1939_enabled(), tarifa_solar=str(rate), tarifa_max=str(MAX_TARIFF), limite_centavos=str(MAX_CENTS))
+    demo_range = None
+    if DEMO_MODE:
+        conn = get_conn()
+        try:
+            row = conn.execute('SELECT MIN(CAST(timestamp_utc AS INTEGER)), MAX(CAST(timestamp_utc AS INTEGER)) FROM mediciones_detalle').fetchone()
+            if row and row[0] is not None and row[1] is not None:
+                demo_range = (row[0], row[1])
+        finally:
+            conn.close()
+    return render_template("dashboard.html", j1939_enabled=(_j1939_enabled() and not DEMO_MODE), demo_mode=DEMO_MODE, demo_range=demo_range, tarifa_solar=str(rate), tarifa_max=str(MAX_TARIFF), limite_centavos=str(MAX_CENTS))
 
 @app.route("/api/energia/dia")
 def api_energia_dia():

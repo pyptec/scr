@@ -5,15 +5,17 @@
     if (!solar || !$('solarFiltro')) return;
     const labels = ['Resumen energético', 'Detalle energético', 'Análisis económico', 'Calidad y diagnóstico', 'Reportes y exportaciones'];
     const ids = ['resumen', 'detalle', 'economico', 'calidad', 'reportes'];
+    const section = location.pathname.split('/').filter(Boolean).pop();
+    const initial = Math.max(0, ids.indexOf(section));
     const nav = document.createElement('nav');
     nav.className = 'vista-nav'; nav.setAttribute('aria-label', 'Secciones del dashboard');
     const panes = ids.map((id, i) => {
         const pane = document.createElement('section');
-        pane.id = `vista-${id}`; pane.className = 'vista-panel'; pane.hidden = i !== 0;
+        pane.id = `vista-${id}`; pane.className = 'vista-panel'; pane.hidden = i !== initial;
         pane.setAttribute('aria-labelledby', `tab-${id}`);
-        const button = document.createElement('button'); button.type = 'button'; button.id = `tab-${id}`;
-        button.textContent = labels[i]; button.setAttribute('aria-controls', pane.id); button.setAttribute('aria-pressed', String(i === 0));
-        button.addEventListener('click', () => activate(i)); nav.append(button); return pane;
+        const button = document.createElement('a'); button.href = `/dashboard/${id}`; button.id = `tab-${id}`;
+        button.textContent = labels[i]; button.setAttribute('aria-controls', pane.id); if (i === initial) button.setAttribute('aria-current', 'page');
+        button.addEventListener('click', () => { if (typeof rangoSolarConsultado !== 'undefined' && rangoSolarConsultado) { try { sessionStorage.setItem('samee08c14range', JSON.stringify([$('fechaInicioReporte').value, $('fechaFinReporte').value])); } catch (_) {} } }); nav.append(button); return pane;
     });
     const panels = document.createElement('div'); panels.className = 'vistas'; panels.append(...panes);
     const cards = solar.querySelector('.solar-cards');
@@ -91,4 +93,19 @@
     const observer = new MutationObserver(sync);
     ['solarET','solarEQT','solarVT','solarPT','solarPQT','solarP29','solarPQ29','solarE29','solarEQ29','solarV29','solarP30','solarPQ30','solarE30','solarEQ30','solarV30','solarTarifaEstado','solarParticipation','solarEstado','solarPeriodo'].forEach(id => { const node=$(id); if (node) observer.observe(node,{childList:true,characterData:true,subtree:true}); });
     sync();
+    try {
+        const saved = sessionStorage.getItem('samee08c14range');
+        const demo = document.querySelector('.demo-banner');
+        let range = saved ? JSON.parse(saved) : null;
+        if (saved) sessionStorage.removeItem('samee08c14range');
+        if (!range && demo && demo.dataset.start && demo.dataset.end) {
+            const local = ts => {
+                const parts = new Intl.DateTimeFormat('en-CA', {timeZone:'America/Bogota',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(Number(ts)*1000));
+                const x = Object.fromEntries(parts.map(p => [p.type,p.value]));
+                return `${x.year}-${x.month}-${x.day}T${x.hour}:${x.minute}`;
+            };
+            range = [local(demo.dataset.start),local(demo.dataset.end)];
+        }
+        if (Array.isArray(range) && range.length === 2) { $('fechaInicioReporte').value = range[0]; $('fechaFinReporte').value = range[1]; $('solarFiltro').requestSubmit(); }
+    } catch (_) { /* rango anterior no disponible */ }
 })();

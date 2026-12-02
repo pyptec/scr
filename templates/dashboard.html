@@ -12,6 +12,7 @@
 </head>
 
 <body>
+{% if demo_mode %}<div class="demo-banner" role="status"{% if demo_range %} data-start="{{ demo_range[0] }}" data-end="{{ demo_range[1] }}"{% endif %}>MODO DEMOSTRACIÓN — DATOS SIMULADOS</div>{% endif %}
 
 <header class="main-header">
     <div class="header-left">

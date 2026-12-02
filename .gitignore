@@ -103,3 +103,6 @@ data/j1939_captures/
 # Configuración local y ejemplos permitidos
 .env.*
 !.env.example
+
+# Entorno aislado de validación local
+data/venv_08c14_lab/
