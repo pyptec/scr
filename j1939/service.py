@@ -117,7 +117,7 @@ def make_handler(runtime: J1939Runtime):
             if path.startswith("/api/j1939/engine/"):
                 from urllib.parse import parse_qs
                 import sqlite3
-                from .history import sessions, detail, verify_registered_evidence
+                from .history import sessions, detail, maintenance, verify_registered_evidence
                 integration = runtime.engine_integration
                 if integration is None:
                     return self._json({"error": "ENGINE_INTEGRATION_UNAVAILABLE"}, 503)
@@ -140,6 +140,9 @@ def make_handler(runtime: J1939Runtime):
                         query = parse_qs(self.path.partition("?")[2])
                         limit = int(query.get("limit", ["20"])[0]); offset = int(query.get("offset", ["0"])[0])
                         return self._json({"sessions": sessions(database, limit, offset), "limit": limit, "offset": offset})
+                    if path == "/api/j1939/engine/maintenance":
+                        query = parse_qs(self.path.partition("?")[2])
+                        return self._json(maintenance(database, query.get('from', [None])[0], query.get('to', [None])[0]))
                     prefix = "/api/j1939/engine/sessions/"
                     evidence_prefix = "/api/j1939/engine/evidence/"
                     if path.startswith(prefix) or path.startswith(evidence_prefix):

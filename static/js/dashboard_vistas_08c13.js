@@ -3,8 +3,8 @@
     const $ = id => document.getElementById(id);
     const solar = document.querySelector('.solar-panel');
     if (!solar || !$('solarFiltro')) return;
-    const labels = ['Resumen energético', 'Detalle energético', 'Análisis económico', 'Calidad y diagnóstico', 'Reportes y exportaciones'];
-    const ids = ['resumen', 'detalle', 'economico', 'calidad', 'reportes'];
+    const labels = ['Resumen energético', 'Detalle energético', 'Análisis económico', 'Calidad y diagnóstico', 'Reportes y exportaciones', 'Grupos electrógenos'];
+    const ids = ['resumen', 'detalle', 'economico', 'calidad', 'reportes', 'grupos'];
     const section = location.pathname.split('/').filter(Boolean).pop();
     const initial = Math.max(0, ids.indexOf(section));
     const nav = document.createElement('nav');
@@ -44,6 +44,7 @@
     controls.append($('solarFiltro'), solar.querySelector('.solar-tarifa'), $('solarPeriodo'), $('solarEstado'));
     panels.before(controls);
     if (initial === 0) kpis.after(controls);
+    if (initial === 5) controls.hidden = true;
     const detailTitle = document.createElement('div'); detailTitle.innerHTML = '<span class="vista-eyebrow">MEDICIÓN POR RAMA</span><h2>Detalle energético</h2><p>Lecturas y exportación por dispositivo. La energía positiva conserva su significado original en las variables y reportes existentes.</p>';
     const detailTable = document.createElement('div');
     detailTable.className = 'tabla-box mt';
@@ -81,7 +82,71 @@
     syncExports();
     const move = (selector, pane) => { const node = container.querySelector(selector); if (node) pane.append(node); };
     move('.cards', panes[1]); move('.panel-graficas', panes[1]); move('.chart-box.mt', panes[1]);
-    move('.estado-gateway-box', panes[3]); move('#j1939Section', panes[3]);
+    move('.estado-gateway-box', panes[3]);
+    const groupTitle = document.createElement('div');
+    groupTitle.innerHTML = '<span class="vista-eyebrow">MONITOREO J1939</span><h2>Grupos electrógenos</h2>';
+    panes[5].append(groupTitle);
+    if (container.querySelector('#j1939Section')) {
+        move('#j1939Section', panes[5]);
+    } else {
+        const message = document.createElement('p');
+        message.textContent = document.querySelector('.demo-banner')
+            ? 'Cargando demostración J1939 independiente. No se consultan datos reales.'
+            : 'El servicio J1939 no está habilitado. No hay datos de grupo disponibles.';
+        panes[5].append(message);
+        if (initial === 5 && document.querySelector('.demo-banner')) {
+            fetch('/api/demo/j1939').then(response => { if (!response.ok) throw new Error('demo unavailable'); return response.json(); }).then(data => {
+                if (data.mode !== 'SYNTHETIC_08C16') throw new Error('invalid demo');
+                message.textContent = 'DEMOSTRACIÓN J1939 — DATOS SIMULADOS. Valores y umbrales no representan el equipo real.';
+                const summary = document.createElement('p');
+                summary.textContent = `Muestras RPM: ${data.samples.length} · Eventos: ${data.events.length} · Sesiones: ${data.sessions.length}`;
+                const note = document.createElement('p'); note.textContent = 'Reproducción histórica sintética; batería, tensiones, frecuencia y alarma son valores de ejemplo sin PGN validado.';
+                const chooser = document.createElement('label'); chooser.textContent = 'Instante simulado ';
+                const select = document.createElement('select'); select.setAttribute('aria-label', 'Instante simulado');
+                data.samples.forEach((sample, index) => { const option = document.createElement('option'); option.value = index; option.textContent = `${new Date(sample.timestamp_utc).toLocaleTimeString('es-CO', {timeZone:'America/Bogota'})} · ${sample.rpm} rpm`; select.append(option); });
+                chooser.append(select);
+                const indicators = document.createElement('div'); indicators.className = 'resumen-kpis';
+                const names = ['RPM','Estado simulado','Batería simulada','Frecuencia simulada','L1–L2','L2–L3','L3–L1','L1–N','L2–N','L3–N','Sobrevelocidad simulada','Comunicación'];
+                const values = names.map(name => { const card = document.createElement('article'); const label = document.createElement('span'); label.textContent = name; const value = document.createElement('strong'); card.append(label,value); indicators.append(card); return value; });
+                function showSample() {
+                    const sample = data.samples[Number(select.value)], electric = data.electrical[Number(select.value)];
+                    if (!sample) return;
+                    const show = x => x == null ? 'Sin datos' : x;
+                    const readings = [sample.rpm + ' rpm', sample.rpm >= 600 ? 'Funcionando' : sample.rpm === 0 ? 'Detenido' : 'Transición', electric ? electric.battery_v + ' V' : null, electric ? electric.frequency_hz + ' Hz' : null, ...['ll12','ll23','ll31','ln1','ln2','ln3'].map(k => electric ? electric[k] + ' V' : null), electric?.overspeed, 'Muestra histórica'];
+                    values.forEach((node,index) => { node.textContent = show(readings[index]); });
+                }
+                select.addEventListener('change', showSample);
+                select.value = String(Math.min(8, data.samples.length - 1)); showSample();
+                const plot = document.createElement('div'); plot.className = 'solar-plot';
+                const canvas = document.createElement('canvas'); canvas.setAttribute('aria-label', 'RPM simuladas'); plot.append(canvas);
+                const table = document.createElement('div'); table.className = 'tabla-box';
+                const heading = document.createElement('h3'); heading.textContent = 'Eventos y sesiones simulados'; table.append(heading);
+                const totals = document.createElement('p');
+                const validDurations = data.sessions.filter(s => s.quality === 'CONFIRMED' && Number.isFinite(s.duration_seconds));
+                const seconds = validDurations.reduce((sum, s) => sum + s.duration_seconds, 0);
+                totals.textContent = `Arranques confirmados en esta muestra: ${data.events.filter(e => e.event_type === 'START').length} · Duración de sesiones completas: ${seconds} s (${validDurations.length} sesiones); no equivale al horómetro.`;
+                table.append(totals);
+                for (const event of data.events) {
+                    const line = document.createElement('p');
+                    line.textContent = `${new Date(event.timestamp_utc).toLocaleString('es-CO', {timeZone:'America/Bogota'})} · ${event.event_type} · ${event.rpm == null ? 'sin RPM' : event.rpm + ' rpm'} · ${event.evidence_quality}`;
+                    table.append(line);
+                }
+                for (const session of data.sessions) {
+                    const line = document.createElement('p');
+                    line.textContent = `Sesión ${session.status} · duración ${session.duration_seconds == null ? 'indeterminada' : session.duration_seconds + ' s'} · ${session.quality}`;
+                    table.append(line);
+                }
+                const batteryPlot = document.createElement('div'); batteryPlot.className = 'solar-plot';
+                const batteryCanvas = document.createElement('canvas'); batteryCanvas.setAttribute('aria-label', 'Batería simulada'); batteryPlot.append(batteryCanvas);
+                panes[5].append(summary, note, chooser, indicators, plot, batteryPlot, table);
+                if (window.Chart) new Chart(canvas, {type:'line', data:{labels:data.samples.map(x => new Date(x.timestamp_utc).toLocaleTimeString('es-CO', {timeZone:'America/Bogota'})), datasets:[{label:'RPM simuladas',data:data.samples.map(x => x.rpm),borderColor:'#167eaa'}]},options:{responsive:true,maintainAspectRatio:false}});
+                if (window.Chart && data.electrical.length) new Chart(batteryCanvas, {type:'line', data:{labels:data.electrical.map(x => new Date(x.timestamp_utc).toLocaleTimeString('es-CO', {timeZone:'America/Bogota'})), datasets:[{label:'Batería simulada (V)',data:data.electrical.map(x => x.battery_v),borderColor:'#ee9b24'}]},options:{responsive:true,maintainAspectRatio:false}});
+            }).catch(() => { message.textContent = 'Demostración J1939 no disponible: configure una base sintética marcada.'; });
+        }
+    }
+    const maintenance = document.createElement('section');
+    maintenance.id = 'maintenanceHistory';
+    panes[5].append(maintenance);
     move(':scope > .panel-reportes', panes[4]); move(':scope > .tabla-box.mt', panes[4]);
     let economicChart = null;
     function sync() {

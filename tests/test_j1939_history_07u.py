@@ -41,7 +41,9 @@ class HourmeterHistoryTests(unittest.TestCase):
         d=detail(self.db,'s'); h=d['hourmeter_observations']
         self.assertIsNone(h['start'])
         self.assertEqual((h['prior']['value'], h['stop']['value'], h['posterior']['value']), (100,101,102))
-        self.assertEqual(h['delta'],2)
+        self.assertIsNone(h['delta'])
+        self.assertEqual(h['estimated_delta'],2)
+        self.assertEqual(h['estimate_status'],'ESTIMACION_NO_VERIFICADA')
         self.assertEqual(d['initial_rpm'],1500)
         self.assertEqual(d['final_rpm'],0)
         self.assertIsNone(d['rpm_max'])

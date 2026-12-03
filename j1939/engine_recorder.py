@@ -268,7 +268,8 @@ class EngineRecorder:
                 "enabled": self.config.enabled, "queued": self._queue.qsize() + int(self._pending is not None),
                 "droppedSamples": self.dropped_samples, "writeErrors": self.write_errors,
                 "lastError": self.last_error, "batchesWritten": self.batches_written,
-                "observerErrors": self.observer_errors}
+                "observerErrors": self.observer_errors,
+                "observationQuotaReached": getattr(self.store, "observation_quota_reached", False)}
 
     def start(self):
         """ActivaciÃ³n explÃ­cita local; no se invoca desde ningÃºn servicio actual."""

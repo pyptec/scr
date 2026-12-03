@@ -48,6 +48,57 @@ if DEMO_MODE:
 
 init_db()
 
+@app.route('/api/demo/j1939')
+def api_demo_j1939():
+    """Independent, explicitly selected synthetic database; never proxy to CAN."""
+    if not DEMO_MODE:
+        return jsonify({'error': 'Solo disponible en demostración'}), 404
+    name = os.environ.get('SAMEE_J1939_DEMO_DB')
+    if not name:
+        return jsonify({'error': 'Base sintética J1939 no configurada'}), 503
+    try:
+        conn = sqlite3.connect(Path(name).resolve().as_uri() + '?mode=ro', uri=True)
+        conn.row_factory = sqlite3.Row
+        try:
+            marker = conn.execute('SELECT kind FROM j1939_demo_marker').fetchone()
+            if not marker or marker['kind'] != 'SYNTHETIC_08C16':
+                raise ValueError('missing demo marker')
+            events = [dict(r) for r in conn.execute('SELECT timestamp_utc,event_type,rpm,evidence_quality FROM j1939_engine_events ORDER BY timestamp_utc LIMIT 500')]
+            sessions = [dict(r) for r in conn.execute('SELECT started_at_utc,ended_at_utc,status,duration_seconds,quality FROM j1939_engine_sessions ORDER BY observed_from_utc LIMIT 200')]
+            samples = [dict(r) for r in conn.execute('SELECT timestamp_utc,rpm FROM j1939_demo_rpm WHERE origin = ? ORDER BY timestamp_utc LIMIT 1000', ('SYNTHETIC',))]
+            has_electrical = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='j1939_demo_electrical'").fetchone()
+            electrical = [dict(r) for r in conn.execute('SELECT * FROM j1939_demo_electrical WHERE origin = ? ORDER BY timestamp_utc LIMIT 1000', ('SYNTHETIC_FIXTURE',))] if has_electrical else []
+        finally:
+            conn.close()
+    except (OSError, sqlite3.Error, ValueError):
+        return jsonify({'error': 'Base sintética J1939 no válida'}), 503
+    return jsonify({'mode': 'SYNTHETIC_08C16', 'events': events, 'sessions': sessions, 'samples': samples, 'electrical': electrical})
+
+@app.route('/api/demo/j1939/maintenance')
+def api_demo_j1939_maintenance():
+    if not DEMO_MODE:
+        return jsonify({'error': 'Solo disponible en demostración'}), 404
+    name = os.environ.get('SAMEE_J1939_DEMO_DB')
+    if not name:
+        return jsonify({'error': 'Base sintética J1939 no configurada'}), 503
+    try:
+        path = Path(name).resolve()
+        conn = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)
+        try:
+            marker = conn.execute('SELECT kind FROM j1939_demo_marker').fetchone()
+            if not marker or marker[0] != 'SYNTHETIC_08C16':
+                raise ValueError('missing marker')
+        finally:
+            conn.close()
+        from j1939.history import maintenance
+        result = maintenance(path, request.args.get('from'), request.args.get('to'))
+        result['mode'] = 'SYNTHETIC_08C16'
+        return jsonify(result)
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    except (OSError, sqlite3.Error):
+        return jsonify({'error': 'Base sintética J1939 no válida'}), 503
+
 @app.before_request
 def _demo_safety():
     if not DEMO_MODE:
@@ -94,7 +145,7 @@ def _j1939_proxy(path, method="GET", body=None):
 
 @app.route("/api/j1939/engine/<path:resource>")
 def api_j1939_engine(resource):
-    if resource not in {"latest", "sessions"} and not re.fullmatch(r"(?:sessions|evidence)/[A-Za-z0-9:_-]{1,160}", resource) and not re.fullmatch(r"evidence/[A-Za-z0-9:_-]{1,160}/[A-Za-z0-9:_-]{1,160}/verify", resource):
+    if resource not in {"latest", "sessions", "maintenance"} and not re.fullmatch(r"(?:sessions|evidence)/[A-Za-z0-9:_-]{1,160}", resource) and not re.fullmatch(r"evidence/[A-Za-z0-9:_-]{1,160}/[A-Za-z0-9:_-]{1,160}/verify", resource):
         return jsonify({"error": "NOT_FOUND"}), 404
     query = request.query_string.decode("ascii", errors="ignore")
     return _j1939_proxy("/api/j1939/engine/" + resource + ("?" + query if query else ""))
@@ -520,7 +571,7 @@ def api_serie(unit_id):
 @app.route("/dashboard/<section>")
 def dashboard(section="resumen"):
     from flask import abort
-    if section not in {"resumen", "detalle", "economico", "calidad", "reportes"}:
+    if section not in {"resumen", "detalle", "economico", "calidad", "reportes", "grupos"}:
         abort(404)
     from db.solar_economico import tarifa, MAX_TARIFF, MAX_CENTS
     rate, _ = tarifa()

@@ -13,6 +13,7 @@ from pathlib import Path
 from .auto_evidence import AutoEvidence, EvidenceConfig, REPO_ROOT
 from .engine_detector import DetectorConfig
 from .engine_recorder import EngineRecorder, RecorderConfig
+from .engine_store import OBSERVATION_MAX_ROWS
 from .evidence_store import EvidenceStore
 
 SIGNALS = {"engine_speed": 0xF004, "coolant_temperature": 0xFEEE,
@@ -100,14 +101,18 @@ def build_integration(settings, *, clock=None, start=True):
         if any(t != "sqlite_sequence" and not t.startswith("j1939_") for t in tables):
             raise ValueError("dedicated J1939 database required; measurement DB forbidden")
         versions = dict(c.execute("SELECT version,checksum FROM j1939_schema_migrations"))
-        for version, name in ((1, "001_engine_recorder.sql"), (2, "002_auto_evidence.sql"), (3, "003_session_summary.sql")):
-            if (version == 2 and not raw_enabled) or (version == 3 and version not in versions):
+        for version, name in ((1, "001_engine_recorder.sql"), (2, "002_auto_evidence.sql"), (3, "003_session_summary.sql"), (4, "004_signal_observations.sql"), (5, "005_external_reports.sql")):
+            if (version == 2 and not raw_enabled) or (version in (3, 4, 5) and version not in versions):
                 continue
             expected = hashlib.sha256((Path(__file__).parent / "migrations" / name).read_text(encoding="utf-8").encode()).hexdigest()
             if versions.get(version) != expected:
                 raise ValueError("explicit verified migrations required")
     clock = clock or SystemClock()
     store = EvidenceStore(database)
+    if "j1939_signal_observations" in tables:
+        with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as c:
+            total = c.execute("SELECT count(*) FROM j1939_signal_observations WHERE gateway_id=? AND equipment_id=?", (raw["gateway_id"], detector.equipment_id)).fetchone()[0]
+        store.observation_quota_reached = total >= OBSERVATION_MAX_ROWS
     sources = raw.get("signal_sources", {})
     if set(sources) - SIGNALS.keys() or any(type(sa) is not int or not 0 <= sa <= 253 for sa in sources.values()):
         raise ValueError("explicit valid signal source addresses required")

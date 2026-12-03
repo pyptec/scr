@@ -13,6 +13,7 @@ from pathlib import Path
 from .engine_detector import EngineEvent, EngineState
 
 MIGRATION = Path(__file__).parent / "migrations" / "001_engine_recorder.sql"
+OBSERVATION_MAX_ROWS = 43200
 
 
 def utc_text(value: datetime) -> str:
@@ -58,6 +59,7 @@ class EngineStore:
         if type(busy_ms) is not int or busy_ms < 0:
             raise ValueError("busy_ms must be a nonnegative integer")
         self.busy_ms = busy_ms
+        self.observation_quota_reached = False
 
     @contextmanager
     def _transaction(self):
@@ -126,6 +128,62 @@ class EngineStore:
             c.execute("INSERT INTO j1939_schema_migrations VALUES(3,?,?)",
                       (checksum, utc_text(datetime.now(timezone.utc))))
 
+    def migrate_observations(self):
+        """Explicit, additive setup; no migration from the receiver."""
+        self.migrate_summary()
+        sql = (Path(__file__).parent / "migrations/004_signal_observations.sql").read_text(encoding="utf-8")
+        checksum = hashlib.sha256(sql.encode()).hexdigest()
+        with self._transaction() as c:
+            row = c.execute("SELECT checksum FROM j1939_schema_migrations WHERE version=4").fetchone()
+            if row:
+                if row[0] != checksum:
+                    raise ValueError("observation migration checksum mismatch")
+                return
+            statement = ""
+            for line in sql.splitlines(True):
+                statement += line
+                if sqlite3.complete_statement(statement):
+                    c.execute(statement)
+                    statement = ""
+            if statement.strip():
+                raise ValueError("incomplete observation migration")
+            c.execute("INSERT INTO j1939_schema_migrations VALUES(4,?,?)", (checksum, utc_text(datetime.now(timezone.utc))))
+
+    def migrate_external_reports(self):
+        """Explicit administrative migration; never invoked on acquisition."""
+        self.migrate_observations()
+        sql = (Path(__file__).parent / "migrations/005_external_reports.sql").read_text(encoding="utf-8")
+        checksum = hashlib.sha256(sql.encode()).hexdigest()
+        with self._transaction() as c:
+            row = c.execute("SELECT checksum FROM j1939_schema_migrations WHERE version=5").fetchone()
+            if row:
+                if row[0] != checksum:
+                    raise ValueError("external report migration checksum mismatch")
+                return
+            statement = ""
+            for line in sql.splitlines(True):
+                statement += line
+                if sqlite3.complete_statement(statement):
+                    c.execute(statement)
+                    statement = ""
+            if statement.strip():
+                raise ValueError("incomplete external report migration")
+            c.execute("INSERT INTO j1939_schema_migrations VALUES(5,?,?)", (checksum, utc_text(datetime.now(timezone.utc))))
+
+    def rollback_external_reports_if_empty(self):
+        """Explicit rollback only while 005 contains no report; never erase reports."""
+        with self._transaction() as c:
+            row = c.execute("SELECT checksum FROM j1939_schema_migrations WHERE version=5").fetchone()
+            if not row:
+                return
+            sql = (Path(__file__).parent / "migrations/005_external_reports.sql").read_text(encoding="utf-8")
+            if row[0] != hashlib.sha256(sql.encode()).hexdigest():
+                raise ValueError("external report migration checksum mismatch")
+            if c.execute("SELECT 1 FROM j1939_external_reports LIMIT 1").fetchone():
+                raise ValueError("external reports must be preserved")
+            c.execute("DROP TABLE j1939_external_reports")
+            c.execute("DELETE FROM j1939_schema_migrations WHERE version=5")
+
     @staticmethod
     def _save_peak(c, session, batch):
         if (not session or batch.rpm_peak is None or batch.source_address != 0xEA
@@ -154,6 +212,9 @@ class EngineStore:
             raise ValueError("gateway/equipment/writer required")
         stamp = utc_text(at)
         with self._transaction() as c:
+            if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='j1939_signal_observations'").fetchone():
+                count = c.execute("SELECT count(*) FROM j1939_signal_observations WHERE gateway_id=? AND equipment_id=?", (gateway, equipment)).fetchone()[0]
+                self.observation_quota_reached = count >= OBSERVATION_MAX_ROWS
             row = c.execute("SELECT * FROM j1939_recorder_checkpoint WHERE gateway_id=? AND equipment_id=?", (gateway, equipment)).fetchone()
             if row and row["writer_id"] == writer:
                 return dict(row)
@@ -252,6 +313,30 @@ class EngineStore:
             c.execute("UPDATE j1939_recorder_checkpoint SET sequence=?,state=?,last_confirmed_state=?,last_observed_at_utc=COALESCE(?,last_observed_at_utc),session_id=?,needs_reconcile=? WHERE gateway_id=? AND equipment_id=?",
                       (batch.sequence, batch.state.value, (batch.last_confirmed_state.value if batch.last_confirmed_state != EngineState.UNKNOWN else row["last_confirmed_state"]), observed, session, int(reconcile), batch.gateway_id, batch.equipment_id))
             c.execute("INSERT INTO j1939_recorder_batches VALUES(?,?,?,?,?,?)", (batch.batch_id, batch.writer_id, batch.sequence, batch.gateway_id, batch.equipment_id, digest))
+            # At most one bounded snapshot per equipment per UTC minute, in this
+            # existing writer transaction; no database access on the CAN thread.
+            if (batch.evidence_ref and len(batch.evidence_ref) <= 16384
+                    and c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='j1939_signal_observations'").fetchone()):
+                try:
+                    snap = json.loads(batch.evidence_ref)
+                except (TypeError, ValueError):
+                    snap = None
+                useful = (isinstance(snap, dict) and snap.get("kind") == "j1939_signal_snapshot_v2"
+                          and isinstance(snap.get("signals"), list)
+                          and any(isinstance(sample, dict) and sample.get("key") in ("coolant_temperature", "engine_total_hours")
+                                  and sample.get("sourceAddress") == batch.source_address
+                                  and sample.get("available") is True and sample.get("quality") == "GOOD"
+                                  and sample.get("confidence") == "CONFIRMED" for sample in snap["signals"]))
+                if useful:
+                    params = (batch.gateway_id, batch.equipment_id)
+                    existing = c.execute("SELECT 1 FROM j1939_signal_observations WHERE gateway_id=? AND equipment_id=? AND minute_utc=?", (*params, stamp[:16])).fetchone()
+                    if not existing:
+                        count = c.execute("SELECT count(*) FROM j1939_signal_observations WHERE gateway_id=? AND equipment_id=?", params).fetchone()[0]
+                        self.observation_quota_reached = count >= OBSERVATION_MAX_ROWS
+                        if not self.observation_quota_reached:
+                            c.execute("INSERT INTO j1939_signal_observations VALUES(?,?,?,?,?,?)",
+                                      (*params, stamp[:16], stamp, batch.batch_id, batch.evidence_ref))
+                            self.observation_quota_reached = count + 1 >= OBSERVATION_MAX_ROWS
         return True
 
     @staticmethod
