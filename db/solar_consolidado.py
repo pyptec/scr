@@ -7,7 +7,6 @@ import os
 from bisect import bisect_right
 from datetime import datetime, timedelta, timezone
 
-DEVICES = (29, 30)
 def _max_gap():
     raw = os.getenv('SAMEE_SOLAR_MAX_GAP_S', '1200').strip()
     value = int(raw)
@@ -35,18 +34,21 @@ def _max_delta():
     return value
 
 
-def _samples(conn, device, unit, start, end):
+def _samples(conn, device, unit, start, end, gateway=None):
+    if gateway is None:
+        from db.solar_config import solar_branches
+        gateway = solar_branches()[device]["gateway"]
     rows = conn.execute("""
         SELECT md.timestamp_utc, md.valor FROM mediciones_detalle md
         JOIN dispositivos d ON d.device_id = CAST(md.device_id AS INTEGER)
-        WHERE TRIM(md.device_id) = ? AND d.gateway_id = 10
-          AND (md.gateway_id IS NULL OR md.gateway_id = 10)
+        WHERE TRIM(md.device_id) = ? AND d.gateway_id = ?
+          AND (md.gateway_id IS NULL OR md.gateway_id = ?)
           AND (md.source_type = 'device' OR md.source_type IS NULL)
           AND md.unit_id = ? AND md.timestamp_utc NOT GLOB '*[^0-9]*'
           AND md.timestamp_utc <> ''
           AND CAST(md.timestamp_utc AS INTEGER) BETWEEN ? AND ?
         ORDER BY CAST(md.timestamp_utc AS INTEGER), md.id
-    """, (str(device), unit, start, end))
+    """, (str(device), gateway, gateway, unit, start, end))
     samples = []
     conflict = False
     for timestamp, value in rows:
@@ -124,14 +126,18 @@ def _total(values):
             'quality': 'completo' if len(valid) == 2 else ('parcial' if valid else 'sin_datos')}
 
 
-def resumen(conn, start, end, now, limitar_energia=True):
+def resumen(conn, start, end, now, limitar_energia=True, branches=None):
     """Intervalo UTC [inicio, fin); el contador en fin define la frontera."""
+    if branches is None:
+        from db.solar_config import solar_branches
+        branches = solar_branches()
+    DEVICES = tuple(branches)
     devices = {}
     skew_limit = _power_skew()
     energy_samples = {}
     for device in DEVICES:
-        power, power_bad = _samples(conn, device, 61, start, end - 1)
-        energy, energy_bad = _samples(conn, device, 104, max(0, start - _max_gap()), min(now, end + _max_gap()))
+        power, power_bad = _samples(conn, device, branches[device]["power"], start, end - 1, branches[device]["gateway"])
+        energy, energy_bad = _samples(conn, device, branches[device]["energy"], max(0, start - _max_gap()), min(now, end + _max_gap()), branches[device]["gateway"])
         energy_samples[str(device)] = energy
         observed = [sample for sample in energy if sample[0] < end]
         latest = power[-1] if power else None
@@ -215,7 +221,7 @@ def resumen(conn, start, end, now, limitar_energia=True):
         energy_series.append({'timestamp_utc': ts, 'dispositivos_kwh': values,
                               'total_kwh': round(sum(values.values()), 3) if complete else None,
                               'quality': ('estimado' if estimated else 'observado') if complete else 'insuficiente'})
-    return {'inicio_utc': start, 'fin_utc': end, 'intervalo': '[inicio, fin)', 'gateway_id': 10,
+    return {'inicio_utc': start, 'fin_utc': end, 'intervalo': '[inicio, fin)', 'gateway_id': next(iter({x['gateway'] for x in branches.values()})) if len({x['gateway'] for x in branches.values()}) == 1 else None, 'ramas': [{'device_id': d, 'gateway_id': b['gateway']} for d, b in branches.items()],
             'sentido': 'exportacion', 'generacion_confirmada': False,
             'escala_potencia': 'kW_segun_manual_pendiente_validacion_fisica',
             'politica': {'max_gap_s': _max_gap(), 'max_age_s': MAX_AGE, 'max_skew_s': skew_limit, 'max_delta_kwh': _max_delta()},
@@ -228,8 +234,12 @@ def resumen(conn, start, end, now, limitar_energia=True):
 COLOMBIA = timezone(timedelta(hours=-5))
 
 
-def agrupaciones(conn, start, end, granularity, now):
+def agrupaciones(conn, start, end, granularity, now, branches=None):
     """Períodos civiles Colombia intersectados con el intervalo UTC solicitado."""
+    if branches is None:
+        from db.solar_config import solar_branches
+        branches = solar_branches()
+    DEVICES = tuple(branches)
     if granularity not in ('dia', 'mes'):
         raise ValueError('agrupación inválida')
     current = datetime.fromtimestamp(start, COLOMBIA)
@@ -245,7 +255,7 @@ def agrupaciones(conn, start, end, granularity, now):
         a, b = max(start, int(current.timestamp())), min(end, int(following.timestamp()))
         meters = {}
         for device in DEVICES:
-            samples, conflict = _samples(conn, device, 104, max(0, a-_max_gap()), min(now, b+_max_gap()))
+            samples, conflict = _samples(conn, device, branches[device]["energy"], max(0, a-_max_gap()), min(now, b+_max_gap()), branches[device]["gateway"])
             meters[str(device)] = _energy(samples, conflict, a, b)
         values = [meters[str(i)]['kwh'] for i in DEVICES]
         total = _total(values)
@@ -306,7 +316,7 @@ def optimizar_visual(data, limite):
         raise ValueError('limite visual fuera de 20..20000')
     before = {}
     after = {}
-    for device in DEVICES:
+    for device in data["dispositivos"]:
         key = str(device)
         rows = data['dispositivos'][key]['potencia_serie_kw']
         before[key] = len(rows)

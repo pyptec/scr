@@ -225,7 +225,7 @@ def obtener_config_dashboard_desde_yml():
           nombre: Eastron SDM630
     """
 
-    cfg_name = os.getenv("DASHBOARD_MEDIDOR_CONFIG", "CFG_EASTRON").strip()
+    cfg_name = os.getenv("DASHBOARD_MEDIDOR_CONFIG", "CFG_EASTRON" if os.getenv("MEDIDOR_ACTIVO", "meatrol").lower() == "eastron" else "CFG_MEATROL1").strip()
 
     cfg_path = os.getenv(cfg_name)
     cfg_section = os.getenv(f"{cfg_name}_SECTION")
@@ -1404,6 +1404,21 @@ def obtener_ultimo_valor_periodo(cur, unit_id, inicio, fin, gateway_id, device_i
 
     return float(row["valor"])
     
+from db.solar_config import SolarConfigurationError
+
+@app.errorhandler(SolarConfigurationError)
+def _solar_configuration_error(exc):
+    return jsonify({"error": str(exc)}), 503
+
+
+def _solar_branches():
+    if DEMO_MODE:
+        # IDs belong solely to the marked demonstration fixture.
+        return {29: {"gateway": 10, "power": 61, "energy": 104}, 30: {"gateway": 10, "power": 61, "energy": 104}}
+    from db.solar_config import solar_branches
+    return solar_branches()
+
+
 @app.route("/api/solar/consolidado")
 def api_solar_consolidado():
     """08C: intervalo UTC explícito, no interpreta exportación como generación."""
@@ -1424,7 +1439,7 @@ def api_solar_consolidado():
         return jsonify({'error': str(exc)}), 400
     conn = get_conn()
     try:
-        data = resumen(conn, inicio, fin, now)
+        data = resumen(conn, inicio, fin, now, branches=_solar_branches())
         if visual == '1':
             data = optimizar_visual(data, limite)
         data['economico'] = valoracion(data, rate, source)
@@ -1444,7 +1459,7 @@ def api_solar_agrupaciones():
         return jsonify({"error": "Rango o agrupación inválida"}), 400
     conn = get_conn()
     try:
-        return jsonify(agrupaciones(conn, inicio, fin, tipo, now))
+        return jsonify(agrupaciones(conn, inicio, fin, tipo, now, branches=_solar_branches()))
     finally:
         conn.close()
 
@@ -1473,7 +1488,7 @@ def api_solar_exportar():
         return jsonify({'error': str(exc)}), 400
     conn = get_conn()
     try:
-        data = resumen(conn, inicio, fin, now, limitar_energia=False)
+        data = resumen(conn, inicio, fin, now, limitar_energia=False, branches=_solar_branches())
     finally:
         conn.close()
     columnas = ['inicio_utc', 'fin_utc', 'zona_horaria', 'timestamp_utc', 'device_id',
@@ -1493,7 +1508,7 @@ def api_solar_exportar():
                 nature = 'estimacion_exportacion_fuera_de_rango' if unidad == 'kWh' and valor is not None and economic_value is None else 'estimacion_exportacion'
                 result += [str(rate), 'COP', economic_value, nature, source]
             return result
-        for device in ('29', '30'):
+        for device in data['dispositivos']:
             item = data['dispositivos'][device]
             energy = item['exportacion_periodo']
             yield fila(None, device, 'exportacion_periodo', energy['kwh'], 'kWh',
@@ -1505,7 +1520,7 @@ def api_solar_exportar():
         for point in data['potencia_total_serie_kw']:
             yield fila(point['timestamp_utc'], 'total', 'potencia', point['valor'], 'kW', point['quality'])
         for point in data['exportacion_serie_kwh']:
-            for device in ('29', '30'):
+            for device in data['dispositivos']:
                 yield fila(point['timestamp_utc'], device, 'exportacion_acumulada_periodo',
                            point['dispositivos_kwh'][device], 'kWh', point['quality'])
             yield fila(point['timestamp_utc'], 'total', 'exportacion_acumulada_periodo',

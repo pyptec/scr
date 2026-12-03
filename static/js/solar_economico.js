@@ -42,13 +42,14 @@
         return `COP ${(amount / 100n).toLocaleString('es-CO')},${String(amount % 100n).padStart(2, '0')}`;
     }
     function draw() {
-        for (const [id, meter] of [['solarV29','29'],['solarV30','30'],['solarVT','total']]) {
+        const ids = data ? (data.ramas ? data.ramas.map(x => String(x.device_id)) : Object.keys(data.dispositivos)) : ['29','30'];
+        for (const [id, meter] of [['solarV29',ids[0]],['solarV30',ids[1]],['solarVT','total']]) {
             const energy = !data ? null : meter === 'total' ? data.exportacion_total_kwh.valor : data.dispositivos[meter].exportacion_periodo.kwh;
             document.getElementById(id).textContent = display(energy);
         }
         if (chart) { chart.destroy(); chart = null; }
         if (!data || rate === null) return;
-        const datasets = ['29','30','total'].map((meter,index) => ({
+        const datasets = [...ids,'total'].map((meter,index) => ({
             label:['ME337-1','ME337-2','Total'][index],
             data:data.exportacion_serie_kwh.map(point => {
                 const value = meter === 'total' ? point.total_kwh : point.dispositivos_kwh[meter];

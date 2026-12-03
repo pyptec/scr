@@ -321,7 +321,7 @@ def extraer_origen_item(item, device_id_respaldo=None):
     return gateway_id, device_id, source_type
 
 
-def guardar_medicion(payload, device_id=None, sent_aws=0):
+def guardar_medicion(payload, device_id=None, sent_aws=0, *, encolar_aws=False, topic=None):
     if isinstance(payload, dict):
         payload_json = json.dumps(payload)
     else:
@@ -431,6 +431,20 @@ def guardar_medicion(payload, device_id=None, sent_aws=0):
     except Exception as e:
         print(f"[SQLITE] Error normalizando medicion detalle: {e}")
 
+    if encolar_aws:
+        if sent_aws:
+            conn.rollback()
+            conn.close()
+            raise ValueError("Cannot enqueue a measurement marked as sent")
+        try:
+            cur.execute("""INSERT INTO aws_queue
+                (medicion_id, topic, payload_json, status, attempts, created_at)
+                VALUES (?, ?, ?, 'pending', 0, ?)""",
+                (medicion_id, topic, payload_json, utc_now()))
+        except Exception:
+            conn.rollback()
+            conn.close()
+            raise
     conn.commit()
     conn.close()
 
@@ -637,6 +651,24 @@ def descartar_eventos_agotados(max_attempts=20):
     conn.close()
 
     return afectados
+
+
+def recuperar_evento_descartado(queue_id):
+    """Rearm one explicitly selected discarded queue entry without publishing it.
+
+    The operator must inspect the entry and authorize this action. Its original
+    payload, timestamp, measurement link and last error are left untouched.
+    """
+    if type(queue_id) is not int or queue_id <= 0:
+        raise ValueError("queue_id must be a positive integer")
+    conn = get_conn()
+    try:
+        cur = conn.execute("""UPDATE aws_queue SET status='pending', attempts=0
+                           WHERE id=? AND status='discarded'""", (queue_id,))
+        conn.commit()
+        return cur.rowcount == 1
+    finally:
+        conn.close()
 
 
 def limpiar_enviados_antiguos(dias=7):

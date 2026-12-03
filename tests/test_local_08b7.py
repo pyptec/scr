@@ -54,7 +54,7 @@ class LocalIsolationTests(unittest.TestCase):
             publish = extract("pypmedidores.py", "publicar_o_encolar_payload", env)
             item = {"d": [{"g": 29, "t": "123", "v": ["0"], "u": ["61"]}]}
             self.assertEqual(publish(json.dumps(item)), "local_only")
-            door_env = {"util": self.util, "awsaccess": aws, "guardar_medicion": db.guardar_medicion,
+            door_env = {"os": os, "util": self.util, "awsaccess": aws, "guardar_medicion": db.guardar_medicion,
                         "json": json, "_payload_ivu": lambda i,v,u: {"d": [{"i": i,"t":"124","v":v,"u":u}]}}
             door = extract("Temp.py", "_publish_ivu", door_env)
             door(8, ["1"], ["138"])

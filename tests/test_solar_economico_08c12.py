@@ -68,7 +68,7 @@ class EconomicTests(unittest.TestCase):
         with patch.dict(sys.modules,{'util':types.ModuleType('util'),'dotenv':types.SimpleNamespace(load_dotenv=Mock())}),patch('db.samee100_db.init_db'):
             spec.loader.exec_module(app)
         client=app.app.test_client()
-        with patch.object(app,'get_conn',side_effect=fixture),patch.dict(os.environ,{},clear=True):
+        with patch.object(app,'get_conn',side_effect=fixture),patch.object(app,'_solar_branches',return_value={29: {'gateway':10,'power':61,'energy':104},30: {'gateway':10,'power':61,'energy':104}}),patch.dict(os.environ,{},clear=True):
             a=client.get('/api/solar/consolidado?inicio=1000&fin=2200').get_json()
             b=client.get('/api/solar/consolidado?inicio=1000&fin=2200&tarifa_cop_kwh=1000').get_json()
             self.assertEqual(a['exportacion_total_kwh'],b['exportacion_total_kwh'])

@@ -102,7 +102,7 @@ class CalendarTests(SolarTests):
     def test_unconfigured_limit_and_bad_configuration(self):
         self.add(29,104,0,0); self.add(29,104,100,51)
         with patch.dict('os.environ', {}, clear=True):
-            item=resumen(self.db,0,100,100)['dispositivos']['29']['exportacion_periodo']
+            item=resumen(self.db,0,100,100,branches={29: {'gateway':10,'power':61,'energy':104},30: {'gateway':10,'power':61,'energy':104}})['dispositivos']['29']['exportacion_periodo']
             self.assertEqual(item['kwh'],51)
             self.assertEqual(item['control_salto'],'no_configurado')
         with patch.dict('os.environ', {'SAMEE_SOLAR_MAX_DELTA_KWH':'0'}):

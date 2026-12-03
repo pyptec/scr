@@ -49,20 +49,20 @@ def valoracion(data, rate, source, include_series=True):
     devices = {key: {'valor_cop': importe(data['dispositivos'][key]['exportacion_periodo']['kwh'], rate),
                      'quality': data['dispositivos'][key]['exportacion_periodo']['quality'],
                      'estado': estado_importe(data['dispositivos'][key]['exportacion_periodo']['kwh'], rate)}
-               for key in ('29', '30')}
+               for key in data['dispositivos']}
     total = data['exportacion_total_kwh']
     result = {'moneda': 'COP', 'tarifa_cop_kwh': str(rate), 'fuente_tarifa': source,
               'naturaleza': 'estimacion_exportacion', 'redondeo': 'centavos_half_up', 'limite_cop': str(MAX_COP),
               'dispositivos': devices,
               'total': {'valor_cop': importe(total['valor'], rate), 'quality': total['quality'], 'estado': estado_importe(total['valor'], rate)},
-              'participacion_porcentaje': data['participacion_porcentaje'] if rate > 0 else {'29': None, '30': None},
+              'participacion_porcentaje': data['participacion_porcentaje'] if rate > 0 else {key: None for key in devices},
               'participacion_quality': data['participacion_quality'] if rate > 0 else 'no_disponible'}
     if include_series:
         result['serie_cop'] = [
             {'timestamp_utc': p['timestamp_utc'],
-             'dispositivos_cop': {d: importe(p['dispositivos_kwh'][d], rate) for d in ('29', '30')},
+             'dispositivos_cop': {d: importe(p['dispositivos_kwh'][d], rate) for d in devices},
              'total_cop': importe(p['total_kwh'], rate), 'quality': p['quality'],
-             'estado_dispositivos': {d: estado_importe(p['dispositivos_kwh'][d], rate) for d in ('29', '30')},
+             'estado_dispositivos': {d: estado_importe(p['dispositivos_kwh'][d], rate) for d in devices},
              'estado_total': estado_importe(p['total_kwh'], rate)}
             for p in data['exportacion_serie_kwh']]
     return result

@@ -668,79 +668,22 @@ def _payload_ivu(
 # Publicación puerta
 # -----------------------------------------------------------------------------
 
-def _publish_ivu(
-    i_value: int,
-    v_list,
-    u_list
-):
-
+def _publish_ivu(i_value: int, v_list, u_list):
+    """Persist the original event and its retry entry before contacting MQTT."""
+    cli = None
     try:
-
-        msg = json.dumps(
-            _payload_ivu(
-                i_value,
-                v_list,
-                u_list
-            )
-        )
-
+        msg = json.dumps(_payload_ivu(i_value, v_list, u_list))
         if awsaccess.local_only():
             guardar_medicion(msg, sent_aws=0)
-            util.logging.info("[DOOR] Modo local: evento guardado sin publicación")
+            util.logging.info("[DOOR] Modo local: evento guardado sin publicacion")
             return
-
+        guardar_medicion(msg, sent_aws=0, encolar_aws=True, topic=os.getenv("TOPIC"))
         if util.ensure_internet_failover():
-
             cli = awsaccess.connect_to_mqtt()
-
             if cli:
-
-                guardar_medicion(
-                    msg,
-                    sent_aws=1
-                )
-
-                awsaccess.publish_mediciones(
-                    cli,
-                    msg
-                )
-
-                awsaccess.disconnect_from_aws_iot(
-                    cli
-                )
-
-                util.logging.info(
-                    f"[DOOR] Dato enviado "
-                    f"(i={i_value}, "
-                    f"v={v_list}, "
-                    f"u={u_list})"
-                )
-
-            else:
-
-                guardar_medicion(
-                    msg,
-                    sent_aws=0
-                )
-
-                fileventqueue.agregar_evento(
-                    msg
-                )
-
-        else:
-
-            guardar_medicion(
-                msg,
-                sent_aws=0
-            )
-
-            fileventqueue.agregar_evento(
-                msg
-            )
-
-    except Exception as e:
-
-        util.logging.error(
-            "[DOOR] Error publicando IVU: "
-            f"{type(e).__name__}: {e}"
-        )
+                awsaccess.reenviar_pendientes_aws(cli, limit=50)
+    except Exception as exc:
+        util.logging.error("[DOOR] Error almacenando o reenviando: %s", type(exc).__name__)
+    finally:
+        if cli:
+            awsaccess.disconnect_from_aws_iot(cli)

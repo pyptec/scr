@@ -104,7 +104,7 @@ def cargar_configuracion(path, medidor=None):
     3) Si medidor no existe, devuelve {}
     """
     try:
-        with open(path, 'r') as file:
+        with open(path, 'r', encoding='utf-8') as file:
             config = yaml.safe_load(file)
 
         if not isinstance(config, dict):
