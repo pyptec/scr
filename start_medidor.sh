@@ -1,10 +1,7 @@
 #!/bin/bash
-# Activar entorno virtual
-source /home/pi/medidorsamee100/bin/activate
+set -e
 
-# Esperar 5 segundos antes de ejecutar el script en Python
-sleep 5
+cd /home/pi/SAMEE200-PANELES/scr
 
-# Ejecutar el script en Python
-
-python /home/pi/SAMEE100/scr/pypmedidores.py
+exec /home/pi/medidorsamee200paneles/bin/python \
+    /home/pi/SAMEE200-PANELES/scr/pypmedidores.py

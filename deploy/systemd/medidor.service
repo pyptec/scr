@@ -1,0 +1,22 @@
+[Unit]
+Description=PYP SAMEE200-SOL-GEN - Medicion energetica y AWS
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/SAMEE200-PANELES/scr
+Environment=SAMEE_LOCAL_ONLY=false
+Environment=PYTHONUNBUFFERED=1
+ExecStartPre=/bin/sleep 90
+ExecStart=/bin/bash /home/pi/SAMEE200-PANELES/scr/start_medidor.sh
+Restart=on-failure
+RestartSec=15
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=SAMEE200-SOL-GEN
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

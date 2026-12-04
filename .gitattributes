@@ -1,0 +1,2 @@
+/start_medidor.sh text eol=lf
+/deploy/systemd/medidor.service text eol=lf
