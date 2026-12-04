@@ -8,7 +8,7 @@ medidores:
     id_device: 59 #7  #26
 
     gateway:
-      gateway_id: 59
+      gateway_id: 17
       nombre: "SAMEE100-ALKOSTO"
       tipo: "Gateway energético"
       ubicacion: "Tablero solar"

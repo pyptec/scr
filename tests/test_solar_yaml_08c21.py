@@ -19,11 +19,11 @@ class SolarYamlTests(unittest.TestCase):
         with patch.dict(os.environ, env):
             branches = solar_branches()
         self.assertEqual(list(branches), [60, 61])
-        self.assertEqual([x["gateway"] for x in branches.values()], [60, 61])
+        self.assertEqual([x["gateway"] for x in branches.values()], [17, 17])
         c = sqlite3.connect(":memory:")
         self.addCleanup(c.close)
-        c.executescript("CREATE TABLE dispositivos(device_id INTEGER, gateway_id INTEGER); CREATE TABLE mediciones_detalle(id INTEGER PRIMARY KEY,timestamp_utc TEXT,valor REAL,device_id TEXT,gateway_id INTEGER,source_type TEXT,unit_id INTEGER); INSERT INTO dispositivos VALUES(60,60),(61,61),(29,10);")
-        for d, gw, increase in ((60,60,2), (61,61,6), (29,10,100)):
+        c.executescript("CREATE TABLE dispositivos(device_id INTEGER, gateway_id INTEGER); CREATE TABLE mediciones_detalle(id INTEGER PRIMARY KEY,timestamp_utc TEXT,valor REAL,device_id TEXT,gateway_id INTEGER,source_type TEXT,unit_id INTEGER); INSERT INTO dispositivos VALUES(60,17),(61,17),(29,10);")
+        for d, gw, increase in ((60,17,2), (61,17,6), (29,10,100)):
             for t, val in ((0,10),(100,10+increase)):
                 c.execute("INSERT INTO mediciones_detalle(timestamp_utc,valor,device_id,gateway_id,source_type,unit_id) VALUES(?,?,?,?,?,?)", (str(t),val,str(d),gw,"device",104))
             c.execute("INSERT INTO mediciones_detalle(timestamp_utc,valor,device_id,gateway_id,source_type,unit_id) VALUES('99',2,?,?, 'device',61)", (str(d),gw))
@@ -57,7 +57,7 @@ class SolarYamlTests(unittest.TestCase):
             spec.loader.exec_module(app)
         def fixture():
             c=sqlite3.connect(":memory:")
-            c.executescript("CREATE TABLE dispositivos(device_id INTEGER,gateway_id INTEGER); CREATE TABLE mediciones_detalle(id INTEGER PRIMARY KEY,timestamp_utc TEXT,valor REAL,device_id TEXT,gateway_id INTEGER,source_type TEXT,unit_id INTEGER); INSERT INTO dispositivos VALUES(60,60),(61,61); INSERT INTO mediciones_detalle(timestamp_utc,valor,device_id,source_type,unit_id) VALUES('1',10,'60','device',104),('100',12,'60','device',104),('1',20,'61','device',104),('100',26,'61','device',104);")
+            c.executescript("CREATE TABLE dispositivos(device_id INTEGER,gateway_id INTEGER); CREATE TABLE mediciones_detalle(id INTEGER PRIMARY KEY,timestamp_utc TEXT,valor REAL,device_id TEXT,gateway_id INTEGER,source_type TEXT,unit_id INTEGER); INSERT INTO dispositivos VALUES(60,17),(61,17); INSERT INTO mediciones_detalle(timestamp_utc,valor,device_id,source_type,unit_id) VALUES('1',10,'60','device',104),('100',12,'60','device',104),('1',20,'61','device',104),('100',26,'61','device',104);")
             return c
         env={"CFG_MEATROL1":str(ROOT / "device/meatrolME337.yml"), "CFG_MEATROL1_SECTION":"meatrolME337", "CFG_MEATROL2":str(ROOT / "device/meatrolME3372.yml"), "CFG_MEATROL2_SECTION":"meatrolME337_2"}
         with patch.dict(os.environ,env),patch.object(app,"get_conn",side_effect=fixture):

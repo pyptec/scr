@@ -8,7 +8,7 @@ medidores:
     id_device:  58 #13     #15  debuger es 15 en plataforma      # <- este será tu "g"
     
     gateway:
-      gateway_id: 58
+      gateway_id: 17
       nombre: "SAMEE100-ALKOSTO"
       tipo: "Gateway energético"
       ubicacion: "Tablero solar"

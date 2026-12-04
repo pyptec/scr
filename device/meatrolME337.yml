@@ -3,7 +3,7 @@ medidores:
     device_name: "ME337"
     id_device: 60 #24
     gateway:
-      gateway_id: 60
+      gateway_id: 17
       nombre: "SAMEE100-PANELES"
       tipo: "Gateway energético"
       ubicacion: "Tablero solar"
