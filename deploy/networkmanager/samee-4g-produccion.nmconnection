@@ -1,0 +1,17 @@
+[connection]
+id=samee-4g-produccion
+type=gsm
+autoconnect=false
+autoconnect-retries=0
+
+[gsm]
+apn=internet.comcel.com.co
+
+[ipv4]
+method=auto
+never-default=false
+ignore-auto-dns=false
+route-metric=700
+
+[ipv6]
+method=disabled

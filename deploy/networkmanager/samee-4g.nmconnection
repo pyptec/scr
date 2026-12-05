@@ -1,0 +1,16 @@
+[connection]
+id=samee-4g
+type=gsm
+autoconnect=false
+autoconnect-retries=0
+
+[gsm]
+apn=internet.comcel.com.co
+
+[ipv4]
+method=auto
+never-default=true
+ignore-auto-dns=true
+
+[ipv6]
+method=disabled
