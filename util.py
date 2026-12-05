@@ -8,6 +8,7 @@ import subprocess
 import time
 import sys
 import socket
+import ipaddress
 import threading
 import yaml
 import json
@@ -620,13 +621,36 @@ def ip_a_numero(ip):
     return "".join(ip.split("."))
 
 
-def obtener_ip_usb0():
-    interfaces = psutil.net_if_addrs()
-    if 'usb0' in interfaces:
-        for info in interfaces['usb0']:
-            if info.family == socket.AF_INET:
-                return info.address
+def _primera_ip_interfaz(interfaces, nombre):
+    for info in interfaces.get(nombre, ()):
+        if info.family != socket.AF_INET:
+            continue
+        try:
+            ip = ipaddress.IPv4Address(info.address)
+        except (ValueError, TypeError):
+            continue
+        if not (ip.is_unspecified or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved):
+            return str(ip)
     return None
+
+
+def obtener_ip_usb0():
+    """Compatibilidad: consulta exclusivamente usb0."""
+    try:
+        return _primera_ip_interfaz(psutil.net_if_addrs(), 'usb0')
+    except (OSError, psutil.Error):
+        logging.warning('No fue posible consultar interfaces de red')
+        return None
+
+
+def obtener_ip_celular():
+    """Devuelve IPv4 celular disponible, sin afirmar conectividad a internet."""
+    try:
+        interfaces = psutil.net_if_addrs()
+        return _primera_ip_interfaz(interfaces, 'wwan0') or _primera_ip_interfaz(interfaces, 'usb0')
+    except (OSError, psutil.Error):
+        logging.warning('No fue posible consultar interfaces de red')
+        return None
 
 
 def payload_estado_sistema_y_medidor():
@@ -638,24 +662,10 @@ def payload_estado_sistema_y_medidor():
     eth_up = iface_exists(eth_iface) and iface_operstate(eth_iface) == "up"
     eth_ip = iface_ip4(eth_iface) if eth_up else None
 
-    usb_iface = "usb0"
-    usb_exists = iface_exists(usb_iface)
-    usb_up = usb_exists and iface_operstate(usb_iface) == "up"
-    usb_ip = iface_ip4(usb_iface) if usb_up else None
-    if not usb_ip and usb_exists:
-        usb_ip = usb0_ip_fallback()
-
-    if eth_up and eth_ip:
-        ip_activa = eth_ip
-    elif usb_ip:
-        ip_activa = usb_ip
-    else:
-        ip_activa = ""
-
-    ip_usb_report = usb_ip or ""
+    ip_celular = obtener_ip_celular() or ""
     ip_eth_report = eth_ip or ""
 
-    ip_sin_puntos = ip_a_numero(ip_activa)
+    ip_sin_puntos = ip_a_numero(ip_celular)
     ip_eth_num = ip_a_numero(ip_eth_report)
 
     mensurados = [
@@ -676,7 +686,7 @@ def payload_estado_sistema_y_medidor():
 
     logging.info(
         f"SISTEMA (g={g_id}) → Temp={cpu_temp_c:.1f}°C | RAM={memoria.percent}% | "
-        f"CPU={cpu_usage}% | IP_USB0={ip_usb_report} | IP_Ethernet={ip_eth_report}"
+        f"CPU={cpu_usage}% | IP_4G={ip_celular} | IP_Ethernet={ip_eth_report}"
     )
 
     estado_sistema = {
