@@ -10,8 +10,7 @@ User=pi
 WorkingDirectory=/home/pi/SAMEE200-PANELES/scr
 Environment=PYTHONUNBUFFERED=1
 Environment=SAMEE_DB_PATH=/home/pi/SAMEE200-PANELES/scr/data/samee100.db
-EnvironmentFile=/etc/samee-dashboard/bind.env
-ExecStart=/home/pi/medidorsamee200paneles/bin/gunicorn --bind ${SAMEE_DASHBOARD_ETH_BIND} --bind ${SAMEE_DASHBOARD_AP_BIND} --workers 1 --threads 4 --timeout 60 --access-logfile - --error-logfile - api.app:app
+ExecStart=/home/pi/medidorsamee200paneles/bin/gunicorn --bind 0.0.0.0:8080 --workers 1 --threads 4 --timeout 60 --access-logfile - --error-logfile - api.app:app
 Restart=on-failure
 RestartSec=15
 NoNewPrivileges=true

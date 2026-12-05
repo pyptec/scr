@@ -2,7 +2,7 @@
 
 **Candidato para revisión de laboratorio; no validado en Raspberry.** El perfil LTE de laboratorio `samee-4g.nmconnection` no instala ruta predeterminada ni DNS LTE; la plantilla `samee-4g-produccion.nmconnection` permite ambos, pero conserva autoconexión desactivada hasta aprobación y prueba. No cargar ambos perfiles simultáneamente para el mismo módem. NetworkManager documenta que `autoconnect-retries=0` significa reintentos ilimitados, pero la recuperación real debe comprobarse en el equipo: [opciones de conexión](https://www.networkmanager.dev/docs/api/latest/settings-connection.html).
 
-La unidad web propuesta usa Gunicorn como usuario `pi`, puerto 8080 y una ruta SQLite explícita abierta por la aplicación en modo lectura. La ruta debe corresponder a la base real: no iniciarla si difiere. La importación normal de `api.app` ejecuta `init_db`; con `SAMEE_DB_PATH` se selecciona el modo lectura existente, pero compatibilidad de todas las vistas y concurrencia con el escritor siguen pendientes. Gunicorn no está incluido en el entorno del PC ni se ha comprobado en el entorno de Raspberry. La unidad exige dos direcciones de escucha explícitas en `/etc/samee-dashboard/bind.env`; seleccionar exclusivamente IP locales de Ethernet y AP, nunca una dirección comodín o LTE. No se implementa autenticación para el dashboard general ni se alteran reglas de firewall; el acceso de la LAN y AP requiere validación de seguridad.
+La unidad web usa Gunicorn como usuario `pi`, puerto 8080 y una ruta SQLite explícita abierta por la aplicación en modo lectura. La ruta debe corresponder a la base real: no iniciarla si difiere. La importación normal de `api.app` ejecuta `init_db`; con `SAMEE_DB_PATH` se selecciona el modo lectura existente, pero compatibilidad de todas las vistas y concurrencia con el escritor siguen pendientes. Gunicorn 23.0.0 y `/dashboard` por loopback fueron comprobados en Raspberry según el registro del usuario; la unidad nueva aún no ha sido probada. Gunicorn escucha en `0.0.0.0:8080`: atiende todas las direcciones IPv4 locales, incluida LTE. Cambiar la IP Ethernet no requiere editar la unidad. Acceder con `http://IP_DE_LA_INTERFAZ:8080/dashboard`. Sin autenticación del dashboard general, se requiere restringir y validar el acceso antes de iniciar el servicio.
 
 ## A y B — PC y Git
 
@@ -38,14 +38,14 @@ ss -ltnp | grep ':8080'
 sudo systemd-analyze verify deploy/systemd/samee-dashboard.service
 ```
 
-Si Gunicorn no está disponible, revisar e instalar `deploy/requirements-dashboard.txt` en el entorno virtual únicamente en una ventana autorizada, sin alterar dependencias globales. Verificar que no exista otro servidor web en 8080. Identificar mediante `ip -4 addr show dev eth0` e `ip -4 addr show dev wlan0` las direcciones reales y definirlas en `/etc/samee-dashboard/bind.env`, propiedad root, por ejemplo `SAMEE_DASHBOARD_ETH_BIND=IP_ETH_VERIFICADA:8080` y `SAMEE_DASHBOARD_AP_BIND=IP_AP_VERIFICADA:8080`. Sustituir los marcadores por direcciones asignadas y distintas de 0.0.0.0 y de LTE; no usar los ejemplos como valores reales. Verificar cambios de IP y política firewall local antes de instalar. Sin el archivo la unidad no arranca. La vinculación a IP no sustituye un firewall ni protege contra cambios de asignación o acceso desde LAN/AP. Probar manualmente Gunicorn con esas mismas direcciones y la base en modo lectura; detenerlo antes de iniciar systemd:
+Verificar que no exista otro servidor web en 8080. La unidad no necesita variables con direcciones por interfaz ni `bind.env`. Antes de iniciar, revisar y validar la política de acceso de la sección siguiente. El servicio no depende de que exista internet. Para probar manualmente Gunicorn con la base en modo lectura, detenerlo antes de iniciar systemd:
 
 ```bash
 cd /home/pi/SAMEE200-PANELES/scr
-SAMEE_DB_PATH=/home/pi/SAMEE200-PANELES/scr/data/samee100.db /home/pi/medidorsamee200paneles/bin/gunicorn --bind "$ETH_IP:8080" --bind "$AP_IP:8080" --workers 1 --threads 4 api.app:app
+SAMEE_DB_PATH=/home/pi/SAMEE200-PANELES/scr/data/samee100.db /home/pi/medidorsamee200paneles/bin/gunicorn --bind 0.0.0.0:8080 --workers 1 --threads 4 api.app:app
 ```
 
-`ETH_IP` y `AP_IP` deben definirse por el operador con las direcciones verificadas; parar con Ctrl-C. Si una interfaz pierde su dirección el servicio puede fallar al iniciar: no modificar la red automáticamente. Tras revisar rutas y lectura de SQLite, instalar la unidad y verificarla antes de iniciarla:
+Parar con Ctrl-C. Tras revisar rutas, firewall y lectura de SQLite, instalar la unidad y verificarla antes de iniciarla:
 
 ```bash
 sudo install -m 644 deploy/systemd/samee-dashboard.service /etc/systemd/system/samee-dashboard.service
@@ -53,10 +53,29 @@ sudo systemctl daemon-reload
 sudo systemd-analyze verify /etc/systemd/system/samee-dashboard.service
 sudo systemctl start samee-dashboard.service
 systemctl status samee-dashboard.service --no-pager
-curl --fail --max-time 10 "http://$ETH_IP:8080/dashboard"
+curl --fail --max-time 10 http://127.0.0.1:8080/dashboard
 ```
 
-Probar también desde un cliente Ethernet y otro del AP, revisar `ss -ltnp` y comprobar desde una fuente LTE autorizada que 8080 no acepte conexiones, así como `journalctl -u samee-dashboard.service`. Detener la prueba si se observa escucha LTE. Habilitar con `sudo systemctl enable samee-dashboard.service` solo después de superar las pruebas; no asumir que la importación o el estado systemd prueban respuesta HTTP.
+Probar también desde un cliente Ethernet y otro del AP usando la IP correspondiente, revisar `ss -ltnp` y comprobar desde una fuente LTE autorizada que 8080 no acepte conexiones, así como `journalctl -u samee-dashboard.service`. La escucha comodín aparecerá aunque el firewall bloquee LTE: lo decisivo es verificar el filtrado efectivo. Habilitar con `sudo systemctl enable samee-dashboard.service` solo después de superar las pruebas; no asumir que la importación o el estado systemd prueban respuesta HTTP.
+
+## Restricción de acceso entrante por LTE
+
+El repositorio no demuestra qué firewall está activo en Raspberry. Antes de iniciar Gunicorn, con acceso local o AP disponible, inspeccionar `sudo nft list ruleset`, `sudo iptables -S INPUT`, `sudo iptables -L INPUT -n -v --line-numbers` y el estado de UFW si está instalado. Identificar la interfaz LTE actual con `ip -br link` y revisar orden, prioridades y persistencia; no asumir que se llama siempre `wwan0` ni que iptables y nftables actúan de forma independiente. Confirmar que las reglas existentes permiten 8080 desde Ethernet y AP y que no afectan SSH o tráfico establecido.
+
+Como propuesta temporal **solo si el análisis confirma que iptables INPUT controla ese tráfico y que la interfaz LTE actual es `wwan0`**, añadir una regla específica para impedir nuevas conexiones TCP IPv4 hacia 8080 desde LTE. No ejecutarla automáticamente ni duplicarla:
+
+```bash
+sudo iptables -C INPUT -i wwan0 -p tcp --syn --dport 8080 -j REJECT || sudo iptables -I INPUT 1 -i wwan0 -p tcp --syn --dport 8080 -j REJECT
+sudo iptables -L INPUT -n -v --line-numbers
+```
+
+La regla no toca tráfico saliente AWS/MQTT, SSH ni paquetes de conexiones ya establecidas; tampoco termina conexiones anteriores. Su eficacia depende de las demás cadenas y prioridades, y puede perderse al reiniciar o cambiar la interfaz. Probar desde clientes Ethernet y AP, y desde una fuente LTE autorizada, además de verificar AWS y túnel SSH. No abrir reglas generales para compensar bloqueos. Si no se puede demostrar la restricción, no activar el dashboard. Revertir únicamente la regla añadida por esta prueba, después de verificarla:
+
+```bash
+sudo iptables -D INPUT -i wwan0 -p tcp --syn --dport 8080 -j REJECT
+```
+
+La persistencia y adaptación a cambios de nombre requieren una política local revisada; no se instala ni modifica ningún firewall desde el repositorio. Gunicorn está configurado para IPv4; revisar cualquier proxy o escucha IPv6 independiente.
 
 ## F y G — Integración y recuperación
 

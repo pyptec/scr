@@ -22,9 +22,14 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn('SAMEE_DB_PATH=', p['Service']['environment'])
         self.assertIn('gunicorn', p['Service']['execstart'])
         self.assertIn('api.app:app', p['Service']['execstart'])
-        self.assertNotIn('0.0.0.0', p['Service']['execstart'])
-        self.assertIn('${SAMEE_DASHBOARD_ETH_BIND}', p['Service']['execstart'])
-        self.assertIn('${SAMEE_DASHBOARD_AP_BIND}', p['Service']['execstart'])
+        command = p['Service']['execstart']
+        self.assertEqual(command.count('--bind'), 1)
+        self.assertIn('--bind 0.0.0.0:8080', command)
+        self.assertNotIn('SAMEE_DASHBOARD_', command)
+        self.assertNotIn('environmentfile', p['Service'])
+        self.assertEqual(p['Service']['workingdirectory'], '/home/pi/SAMEE200-PANELES/scr')
+        self.assertIn('/home/pi/medidorsamee200paneles/bin/gunicorn', command)
+        self.assertEqual(p['Service']['restart'], 'on-failure')
         self.assertNotIn('network-online.target', p['Unit'].get('after', ''))
 
     def test_experimental_network_routes_are_not_registered(self):
