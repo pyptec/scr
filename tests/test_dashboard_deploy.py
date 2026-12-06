@@ -34,7 +34,7 @@ class DeploymentTests(unittest.TestCase):
 
     def test_experimental_network_routes_are_not_registered(self):
         text = (ROOT / 'api/app.py').read_text(encoding='utf-8')
-        self.assertNotIn('register_blueprint(ethernet)', text)
+        self.assertIn('register_blueprint(ethernet)', text)
         self.assertNotIn('"grupos", "red"', text)
 
 

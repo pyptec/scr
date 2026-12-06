@@ -11,7 +11,7 @@
     <script src="{{ url_for('static', filename='vendor/chartjs/chart.umd.min.js') }}"></script>
 </head>
 
-<body>
+<body data-network-admin="{{ 'true' if network_admin else 'false' }}">
 {% if demo_mode %}<div class="demo-banner" role="status"{% if demo_range %} data-start="{{ demo_range[0] }}" data-end="{{ demo_range[1] }}"{% endif %}>MODO DEMOSTRACIÓN — DATOS SIMULADOS</div>{% endif %}
 
 <header class="main-header">

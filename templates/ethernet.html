@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Red Ethernet local — SAMEE200</title><link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}"></head>
+<body><header class="main-header"><div class="header-left"><strong>SAMEE200 — Gestión energética</strong></div></header>
+<nav class="vista-nav" aria-label="Secciones del dashboard">
+<a href="/dashboard/resumen">Resumen energético</a><a href="/dashboard/detalle">Detalle energético</a><a href="/dashboard/economico">Análisis económico</a><a href="/dashboard/calidad">Calidad y diagnóstico</a><a href="/dashboard/reportes">Reportes y exportaciones</a><a href="/dashboard/grupos">Grupos electrógenos</a><a href="/dashboard/red" aria-current="page">Configuración de red</a></nav>
+<main class="container"><section class="solar-panel"><h1>Red Ethernet local</h1>
+<p>Configuración IP fija de la interfaz eth0 para la red interna del cliente.</p>
+<p id="estado-red" role="status">Consultando Ethernet…</p>
+<h2>Configuración activa</h2><p>Interfaz: eth0</p><p>Estado: <span id="link">--</span></p><p>IP actual: <span id="ip">--</span></p><p>Máscara actual: <span id="mask">--</span></p><p>Gateway actual: <span id="gateway">--</span></p>
+<h2>Configuración persistida</h2><p>Perfil: <span id="profile">--</span></p><p>Dirección: <span id="saved-address">--</span></p><p>Gateway: <span id="saved-gateway">--</span></p><p>DNS: <span id="saved-dns">--</span></p>
+<div class="solar-filter"><label>Dirección IP<input readonly id="address"></label><label>Máscara<input readonly id="saved-mask"></label><label>Gateway opcional<input readonly id="form-gateway"></label><label>DNS opcionales<input readonly id="dns"></label></div>
+<p>La aplicación de cambios estará disponible cuando finalice la validación de seguridad y reversión.</p><button type="button" disabled>Aplicar configuración de red</button>
+<p>Arquitectura: eth0 = red interna del cliente | wwan0 = Internet / AWS | wlan0 = mantenimiento.</p><button type="button" id="network-logout" data-csrf="{{ csrf }}">Cerrar sesión</button></section></main>
+<script src="{{ url_for('static', filename='js/ethernet_status.js') }}"></script></body></html>

@@ -13,6 +13,7 @@ import time
 import sqlite3
 from flask import jsonify
 import os
+from datetime import timedelta
 from dotenv import load_dotenv
 import util
 import json
@@ -30,6 +31,17 @@ app = Flask(
     template_folder=str(BASE_DIR / "templates"),
     static_folder=str(BASE_DIR / "static")
 )
+
+from api.ethernet_routes import ethernet, authorized as network_admin_authorized
+app.config.update(
+    SECRET_KEY=os.environ.get('SAMEE_NETWORK_SECRET_KEY'),
+    NETWORK_ADMIN_USER=os.environ.get('SAMEE_NETWORK_ADMIN_USER'),
+    NETWORK_ADMIN_PASSWORD_HASH=os.environ.get('SAMEE_NETWORK_ADMIN_PASSWORD_HASH'),
+    NETWORK_ADMIN_RATE_DB=os.environ.get('SAMEE_NETWORK_ADMIN_RATE_DB'),
+    SESSION_COOKIE_SECURE=False, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
+    PERMANENT_SESSION_LIFETIME=timedelta(minutes=15),
+)
+app.register_blueprint(ethernet)
 
 # La demostración solo acepta una base marcada, seleccionada en modo lectura.
 _demo_path = os.environ.get('SAMEE_DEMO_DB')
@@ -584,7 +596,7 @@ def dashboard(section="resumen"):
                 demo_range = (row[0], row[1])
         finally:
             conn.close()
-    return render_template("dashboard.html", j1939_enabled=(_j1939_enabled() and not DEMO_MODE), demo_mode=DEMO_MODE, demo_range=demo_range, tarifa_solar=str(rate), tarifa_max=str(MAX_TARIFF), limite_centavos=str(MAX_CENTS))
+    return render_template("dashboard.html", network_admin=network_admin_authorized(), j1939_enabled=(_j1939_enabled() and not DEMO_MODE), demo_mode=DEMO_MODE, demo_range=demo_range, tarifa_solar=str(rate), tarifa_max=str(MAX_TARIFF), limite_centavos=str(MAX_CENTS))
 
 @app.route("/api/energia/dia")
 def api_energia_dia():

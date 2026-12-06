@@ -21,6 +21,12 @@
         button.textContent = labels[i]; button.setAttribute('aria-controls', pane.id); if (i === initial) button.setAttribute('aria-current', 'page');
         button.addEventListener('click', () => { if (typeof rangoSolarConsultado !== 'undefined' && rangoSolarConsultado) { try { sessionStorage.setItem('samee08c14range', JSON.stringify([$('fechaInicioReporte').value, $('fechaFinReporte').value])); } catch (_) {} } }); nav.append(button); return pane;
     });
+    if (document.body.dataset.networkAdmin === 'true') {
+        const networkLink = document.createElement('a');
+        networkLink.href = '/dashboard/red';
+        networkLink.textContent = 'Configuración de red';
+        nav.append(networkLink);
+    }
     const panels = document.createElement('div'); panels.className = 'vistas'; panels.append(...panes);
     const cards = solar.querySelector('.solar-cards');
     const grid = solar.querySelector('.solar-charts');
