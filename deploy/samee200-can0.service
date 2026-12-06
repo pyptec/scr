@@ -1,0 +1,11 @@
+[Unit]
+Description=SAMEE200 passive CAN0 configuration
+Before=samee200-j1939.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/libexec/samee200-can0.py
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
