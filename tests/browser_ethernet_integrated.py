@@ -37,7 +37,10 @@ with tempfile.TemporaryDirectory() as folder:
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 base = f'http://127.0.0.1:{server.server_port}'
                 assert page.goto(base + '/dashboard').status == 200
-                assert page.goto(base + '/dashboard/red').status == 401
+                if page.locator('.menu-toggle').is_visible():
+                    page.locator('.menu-toggle').click()
+                assert page.get_by_role('link', name='Configuración de red').is_visible()
+                assert page.goto(base + '/dashboard/red').status == 200
                 page.goto(base + '/admin/red/login')
                 page.locator('[name=username]').fill('test')
                 page.locator('[name=password]').fill('test-password')
@@ -55,7 +58,7 @@ with tempfile.TemporaryDirectory() as folder:
                 link.click()
                 page.get_by_role('button', name='Cerrar sesión').click()
                 page.wait_for_url('**/dashboard')
-                assert page.goto(base + '/dashboard/red').status == 401
+                assert page.goto(base + '/dashboard/red').status == 200
                 assert not errors, errors
                 context.close()
             browser.close()

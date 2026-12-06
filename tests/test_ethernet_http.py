@@ -24,11 +24,14 @@ class EthernetHttpTest(unittest.TestCase):
     def login(self):
         return self.client.post('/api/red/login', json={'username':'test-admin','password':'test-password'}, base_url='https://localhost')
 
-    def test_status_closed_without_admin(self):
-        response = self.client.get('/api/red/estado')
-        self.assertEqual(response.status_code, 401)
+    def test_status_public_filters_unnecessary_data(self):
+        with patch('api.ethernet_routes.read_status', return_value={'interface':'eth0', 'addresses':[], 'mac':'secret', 'profile_uuid':'secret', 'persistent':{'addresses':'10.0.0.5/24', 'dns':'1.1.1.1', 'routes':'secret'}}):
+            response = self.client.get('/api/red/estado')
+        self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers['Cache-Control'], 'no-store')
         self.assertNotIn('mac', response.get_json())
+        self.assertNotIn('profile_uuid', response.get_json())
+        self.assertNotIn('routes', response.get_json()['persistent'])
 
     def test_validation_and_injection(self):
         self.assertEqual(self.login().status_code, 200)
@@ -41,10 +44,12 @@ class EthernetHttpTest(unittest.TestCase):
 
     def test_mutating_endpoints_do_not_exist(self):
         for path in ('configurar', 'confirmar', 'cancelar'):
-            self.assertEqual(self.client.post('/api/red/' + path, json={}).status_code, 404)
+            for method in ('get', 'post', 'put', 'patch', 'delete'):
+                with self.subTest(path=path, method=method):
+                    self.assertEqual(getattr(self.client, method)('/api/red/' + path).status_code, 404)
 
-    def test_page_and_status_require_admin(self):
-        self.assertEqual(self.client.get('/dashboard/red', base_url='https://localhost').status_code, 401)
+    def test_page_public_and_admin_session(self):
+        self.assertEqual(self.client.get('/dashboard/red', base_url='https://localhost').status_code, 200)
         self.login()
         response = self.client.get('/dashboard/red', base_url='https://localhost')
         self.assertEqual(response.status_code, 200)

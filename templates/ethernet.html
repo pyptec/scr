@@ -11,5 +11,5 @@
 <h2>Configuración persistida</h2><p>Perfil: <span id="profile">--</span></p><p>Dirección: <span id="saved-address">--</span></p><p>Gateway: <span id="saved-gateway">--</span></p><p>DNS: <span id="saved-dns">--</span></p>
 <div class="solar-filter"><label>Dirección IP<input readonly id="address"></label><label>Máscara<input readonly id="saved-mask"></label><label>Gateway opcional<input readonly id="form-gateway"></label><label>DNS opcionales<input readonly id="dns"></label></div>
 <p>La aplicación de cambios estará disponible cuando finalice la validación de seguridad y reversión.</p><button type="button" disabled>Aplicar configuración de red</button>
-<p>Arquitectura: eth0 = red interna del cliente | wwan0 = Internet / AWS | wlan0 = mantenimiento.</p><button type="button" id="network-logout" data-csrf="{{ csrf }}">Cerrar sesión</button></section></main>
+<p>Arquitectura: eth0 = red interna del cliente | wwan0 = Internet / AWS | wlan0 = mantenimiento.</p>{% if admin %}<button type="button" id="network-logout" data-csrf="{{ csrf }}">Cerrar sesión</button>{% endif %}</section></main>
 <script src="{{ url_for('static', filename='js/ethernet_status.js') }}"></script></body></html>

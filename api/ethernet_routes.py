@@ -43,9 +43,8 @@ def authorized():
 
 @ethernet.get('/dashboard/red')
 def network_page():
-    if not authorized():
-        return 'No autorizado', 401, {'Cache-Control': 'no-store'}
-    response = current_app.make_response(render_template('ethernet.html', csrf=session.get('network_csrf', '')))
+    admin = authorized()
+    response = current_app.make_response(render_template('ethernet.html', admin=admin, csrf=session.get('network_csrf', '') if admin else ''))
     response.headers['Cache-Control'] = 'no-store'
     return response
 
@@ -103,12 +102,13 @@ def logout():
 
 @ethernet.get('/api/red/estado')
 def ethernet_status():
-    if not authorized():
-        response = jsonify(error='No autorizado')
-        response.headers['Cache-Control'] = 'no-store'
-        return response, 401
     try:
-        response = jsonify(read_status())
+        status = read_status()
+        saved = status.get('persistent')
+        response = jsonify(interface='eth0', addresses=status.get('addresses', []),
+                           link=status.get('link'), profile=status.get('profile'),
+                           active_gateway=status.get('active_gateway'),
+                           persistent={key: saved.get(key) for key in ('method', 'addresses', 'gateway', 'dns')} if saved else None)
     except Exception:
         current_app.logger.exception('No se pudo consultar Ethernet')
         response = jsonify(error='No se pudo consultar Ethernet; revise el perfil de eth0')

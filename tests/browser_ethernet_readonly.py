@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory() as directory:
                 context = browser.new_context(viewport={'width': width, 'height': 800})
                 page = context.new_page()
                 base = f'http://127.0.0.1:{server.server_port}'
-                assert page.goto(base + '/dashboard/red').status == 401
+                assert page.goto(base + '/dashboard/red').status == 200
                 page.goto(base + '/admin/red/login')
                 page.locator('[name=username]').fill('test')
                 page.locator('[name=password]').fill('test-password')
@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory() as directory:
                 assert page.get_by_role('button', name='Aplicar configuración de red').is_disabled()
                 page.get_by_role('button', name='Cerrar sesión').click()
                 page.wait_for_url('**/dashboard')
-                assert page.goto(base + '/dashboard/red').status == 401
+                assert page.goto(base + '/dashboard/red').status == 200
                 context.close()
             browser.close()
     finally:

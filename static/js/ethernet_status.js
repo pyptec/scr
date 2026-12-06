@@ -1,5 +1,5 @@
 (() => {
-    document.getElementById('network-logout').addEventListener('click', async event => {
+    document.getElementById('network-logout')?.addEventListener('click', async event => {
         const response = await fetch('/api/red/logout', {method: 'POST', headers: {'X-CSRF-Token': event.currentTarget.dataset.csrf}});
         if (response.ok) window.location.assign('/dashboard');
         else document.getElementById('estado-red').textContent = 'No se pudo cerrar la sesión.';
