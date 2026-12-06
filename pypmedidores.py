@@ -154,14 +154,10 @@ def process_event_queue():
             util.logging.info("[AWS_QUEUE] No hay eventos pendientes en SQLite.")
             return
 
-        if not util.check_internet_connection():
-            util.logging.info("[AWS_QUEUE] No hay internet. La cola SQLite queda pendiente.")
-            return
-
         mqtt_client = awsaccess.connect_to_mqtt()
 
         if not mqtt_client:
-            util.logging.info("[AWS_QUEUE] Hay internet, pero no se pudo conectar a AWS IoT.")
+            util.logging.info("[AWS_QUEUE] No se pudo conectar a AWS IoT; cola pendiente.")
             return
 
         enviados = awsaccess.reenviar_pendientes_aws(
@@ -292,8 +288,7 @@ def publicar_o_encolar_payload(payload, origen="medicion"):
             return "local_only"
 
         try:
-            if util.check_internet_connection():
-                mqtt_client = awsaccess.connect_to_mqtt()
+            mqtt_client = awsaccess.connect_to_mqtt()
         except Exception as exc:
             util.logging.error("[%s] Conexión MQTT fallida: %s", origen, type(exc).__name__)
 
@@ -532,20 +527,14 @@ def main_loop():
 
         if tempPing == 0:
             tempPing = TIMERPING
-            ok = util.ensure_internet_failover()
+            ok = util.observar_conectividad()
+            interfaz = util.observar_interfaz_salida() or "desconocida"
             if ok:
-                util.logging.info("Internet OK por al menos una interfaz.")
+                util.logging.info("Sonda ICMP exitosa; interfaz hacia destino de diagnóstico: %s.", interfaz)
             else:
-                util.logging.warning("Sin Internet por eth0 ni usb0.")
+                util.logging.warning("Sonda ICMP fallida; interfaz hacia destino de diagnóstico: %s; no confirma el estado de AWS.", interfaz)
             
 
-        if tempCheckusb == 0:
-            tempCheckusb = TIMECHECKUSBETHERNET
-            tempHora -= 1
-            if tempHora == 0:
-                tempHora = TIMECHECK_USB_ETHERNET_TIME
-                util.check_usb_connection()
-                
         '''
         with shared.mensaje_lock:
             if shared.mensaje_recibido:

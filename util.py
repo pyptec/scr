@@ -563,6 +563,38 @@ def check_internet_connection():
     return ensure_internet_failover()
 
 
+def observar_conectividad():
+    """Sonda ICMP acotada por la ruta del sistema, sin administrar red.
+
+    Un fallo ICMP no demuestra que AWS esté inaccesible; es solo un indicador.
+    """
+    try:
+        result = subprocess.run(
+            ['ping', '-c', '1', '-W', '2', '1.1.1.1'],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            check=False, timeout=4,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        logging.warning('Sonda de conectividad no disponible o agotó el tiempo')
+        return False
+
+
+def observar_interfaz_salida():
+    """Interfaz elegida hacia destino de diagnóstico, sin enviar paquetes."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.settimeout(2)
+            probe.connect(('1.1.1.1', 53))
+            source = probe.getsockname()[0]
+        for name, addresses in psutil.net_if_addrs().items():
+            if any(item.family == socket.AF_INET and item.address == source for item in addresses):
+                return name
+    except (OSError, psutil.Error):
+        pass
+    return None
+
+
 # -----------------------------------------------------------------------------
 # UTILIDADES GENERALES
 # -----------------------------------------------------------------------------
