@@ -1435,7 +1435,7 @@ def _solar_branches():
 def api_solar_consolidado():
     """08C: intervalo UTC explícito, no interpreta exportación como generación."""
     from db.solar_consolidado import resumen, optimizar_visual
-    from db.solar_economico import tarifa, valoracion
+    from db.solar_economico import tarifa, valoracion, valoracion_generacion
     inicio = request.args.get("inicio", type=int)
     fin = request.args.get("fin", type=int)
     now = int(time.time())
@@ -1455,6 +1455,7 @@ def api_solar_consolidado():
         if visual == '1':
             data = optimizar_visual(data, limite)
         data['economico'] = valoracion(data, rate, source)
+        data['economico_generacion'] = valoracion_generacion(data, rate, source)
         return jsonify(data)
     finally:
         conn.close()
@@ -1508,27 +1509,40 @@ def api_solar_exportar():
                 'serie_energia_reducida', 'control_salto']
     if economic == '1':
         columnas += ['tarifa_cop_kwh', 'moneda', 'valor_cop', 'naturaleza', 'fuente_tarifa']
+    if any('contador_positivo_kwh' in item for item in data['dispositivos'].values()):
+        columnas += ['gateway_id', 'cobertura_inicio_utc', 'cobertura_fin_utc']
     def filas():
         yield columnas
-        def fila(timestamp, device, variable, valor, unidad, calidad, metodo=None, cobertura=None):
+        def fila(timestamp, device, variable, valor, unidad, calidad, metodo=None, cobertura=None, coverage=None):
             item = data['dispositivos'].get(device)
             control = item['exportacion_periodo']['control_salto'] if item else 'ver_por_dispositivo'
             result = [inicio, fin, 'America/Bogota', timestamp, device, variable, valor, unidad,
                       calidad, metodo, cobertura, data['exportacion_serie_limitada'], control]
             if economic == '1':
-                economic_value = importe(valor, rate) if unidad == 'kWh' else None
-                nature = 'estimacion_exportacion_fuera_de_rango' if unidad == 'kWh' and valor is not None and economic_value is None else 'estimacion_exportacion'
+                is_generation = variable.startswith('generacion_')
+                economic_value = importe(valor, rate) if unidad == 'kWh' and (not is_generation or calidad in ('valido', 'estimado', 'completo')) else None
+                nature = 'referencia_generacion' if is_generation else ('estimacion_exportacion_fuera_de_rango' if unidad == 'kWh' and valor is not None and economic_value is None else 'estimacion_exportacion')
                 result += [str(rate), 'COP', economic_value, nature, source]
+            if any('contador_positivo_kwh' in item for item in data['dispositivos'].values()):
+                result += [data['gateway_id'], coverage.get('inicio_utc') if coverage else None, coverage.get('fin_utc') if coverage else None]
             return result
         for device in data['dispositivos']:
             item = data['dispositivos'][device]
             energy = item['exportacion_periodo']
             yield fila(None, device, 'exportacion_periodo', energy['kwh'], 'kWh',
                        energy['quality'], energy['metodo'], energy['cobertura']['completa'])
+            if 'contador_positivo_kwh' in item:
+                generation = item['generacion_periodo']
+                yield fila(None, device, 'generacion_periodo', generation['kwh'], 'kWh', generation['quality'], generation['metodo'], generation['cobertura']['completa'], generation['cobertura'])
+                yield fila(item['contador_positivo_timestamp_utc'], device, 'contador_positivo', item['contador_positivo_kwh'], 'kWh', generation['quality'])
+                yield fila(item['contador_timestamp_utc'], device, 'contador_inverso', item['contador_inverso_kwh'], 'kWh', energy['quality'])
             for point in item['potencia_serie_kw']:
                 yield fila(point['timestamp_utc'], device, 'potencia', point['valor'], 'kW', 'observada_provisional')
         yield fila(None, 'total', 'exportacion_periodo', data['exportacion_total_kwh']['valor'], 'kWh',
                    data['exportacion_total_kwh']['quality'], data['participacion_quality'])
+        if any('contador_positivo_kwh' in item for item in data['dispositivos'].values()):
+            coverage = data['generacion_total_kwh'].get('cobertura')
+            yield fila(None, 'total', 'generacion_periodo', data['generacion_total_kwh']['valor'], 'kWh', data['generacion_total_kwh']['quality'], None, coverage['completa'] if coverage else None, coverage)
         for point in data['potencia_total_serie_kw']:
             yield fila(point['timestamp_utc'], 'total', 'potencia', point['valor'], 'kW', point['quality'])
         for point in data['exportacion_serie_kwh']:
@@ -1537,6 +1551,13 @@ def api_solar_exportar():
                            point['dispositivos_kwh'][device], 'kWh', point['quality'])
             yield fila(point['timestamp_utc'], 'total', 'exportacion_acumulada_periodo',
                        point['total_kwh'], 'kWh', point['quality'])
+        if any('contador_positivo_kwh' in item for item in data['dispositivos'].values()):
+            for device, share in data['participacion_generacion_porcentaje'].items():
+                yield fila(None, device, 'participacion_generacion', share, '%', data['participacion_generacion_quality'])
+            for point in data['generacion_serie_kwh']:
+                for device in data['dispositivos']:
+                    yield fila(point['timestamp_utc'], device, 'generacion_acumulada_periodo', point['dispositivos_kwh'][device], 'kWh', point['quality'])
+                yield fila(point['timestamp_utc'], 'total', 'generacion_acumulada_periodo', point['total_kwh'], 'kWh', point['quality'])
     if formato == 'xlsx':
         output = crear_reporte_solar_consolidado(filas())
         return send_file(output, as_attachment=True, download_name=f'solar_{inicio}_{fin}.xlsx',

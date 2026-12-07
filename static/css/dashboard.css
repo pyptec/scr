@@ -605,7 +605,7 @@ button:hover,
 .solar-filter button { background:#0f3b63; color:white; cursor:pointer; }
 .solar-filter button:disabled { opacity:.5; cursor:not-allowed; }
 .solar-cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
-.solar-cards article { border:1px solid #dce5ed; border-radius:10px; padding:15px; display:flex; flex-direction:column; gap:6px; }
+.solar-cards article { border:1px solid #dce5ed; border-radius:10px; padding:15px; display:flex; flex-direction:column; gap:6px; min-width:0; overflow-wrap:anywhere; }
 .solar-cards strong { color:#0f3b63; font-size:1.6rem; }
 .solar-cards small,.solar-note { color:#526577; line-height:1.45; }
 .solar-total { background:#edf6fb; border-color:#87b9d1 !important; }

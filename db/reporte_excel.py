@@ -267,8 +267,8 @@ def crear_reporte_excel(inicio, fin, variables_param="61,104,100"):
     impacto = data_kpi["impacto"]
 
     filas_kpi = [
-        ["Energía exportada / generada", energia["exportada_kwh"], "kWh", "Energía activa inversa total EPExp"],
-        ["Energía importada de red", energia["importada_kwh"], "kWh", "Energía activa positiva total EPImp"],
+        ["Energía activa inversa", energia["exportada_kwh"], "kWh", "Contador inverso EPExp"],
+        ["Energía activa positiva", energia["importada_kwh"], "kWh", "Contador positivo EPImp"],
         ["Balance neto", energia["balance_neto_kwh"], "kWh", "Exportada - Importada"],
         ["Ahorro estimado", impacto["ahorro_cop"], "COP", "Cálculo con tarifa configurada"],
         ["CO₂ evitado", impacto["co2_evitado_kg"], "kg", "Factor de emisión configurado"],
@@ -319,11 +319,11 @@ def crear_reporte_excel(inicio, fin, variables_param="61,104,100"):
         (97, "Importada L1"),
         (98, "Importada L2"),
         (99, "Importada L3"),
-        (100, "Importada Total"),
+        (100, "Positiva Total"),
         (101, "Exportada L1"),
         (102, "Exportada L2"),
         (103, "Exportada L3"),
-        (104, "Exportada Total")
+        (104, "Inversa Total")
     ]
 
     for unit_id, tipo in energia_units:
@@ -631,10 +631,10 @@ def agregar_hoja_graficas(wb, inicio, fin, gateway_id=8, device_id=31):
     ws_chart["A3"] = "Potencia activa total - Unit ID 61"
     ws_chart["A3"].font = Font(bold=True, size=13, color="0F3B63")
 
-    ws_chart["A22"] = "Energía importada de red - Unit ID 100"
+    ws_chart["A22"] = "Energía positiva EPImp - Unit ID 100"
     ws_chart["A22"].font = Font(bold=True, size=13, color="0F3B63")
 
-    ws_chart["A41"] = "Energía exportada / generada - Unit ID 104"
+    ws_chart["A41"] = "Energía inversa EPExp - Unit ID 104"
     ws_chart["A41"].font = Font(bold=True, size=13, color="0F3B63")
 
     max_row = ws_data.max_row
@@ -677,7 +677,7 @@ def agregar_hoja_graficas(wb, inicio, fin, gateway_id=8, device_id=31):
     # Gráfica 2: Importada
     # =========================
     chart_importada = LineChart()
-    chart_importada.title = "Energía importada de red - Eastron SDM630"
+    chart_importada.title = "Energía positiva EPImp"
     chart_importada.y_axis.title = "kWh"
     chart_importada.x_axis.title = "Hora Colombia"
     chart_importada.height = 9
@@ -700,7 +700,7 @@ def agregar_hoja_graficas(wb, inicio, fin, gateway_id=8, device_id=31):
     # Gráfica 3: Exportada
     # =========================
     chart_exportada = LineChart()
-    chart_exportada.title = "Energía exportada / generada - Eastron SDM630"
+    chart_exportada.title = "Energía inversa EPExp"
     chart_exportada.y_axis.title = "kWh"
     chart_exportada.x_axis.title = "Hora Colombia"
     chart_exportada.height = 9
@@ -1108,7 +1108,10 @@ def crear_reporte_solar_consolidado(filas, max_filas=1_048_576):
         raise ValueError('Límite de filas Excel inválido')
     iterator = iter(filas)
     header = next(iterator)
+    cop_index = header.index('valor_cop') if 'valor_cop' in header else None
     wb = Workbook(write_only=True)
+    header_font = Font(bold=True, color='FFFFFF')
+    header_fill = PatternFill('solid', fgColor='0F3B63')
     def nueva_hoja(number):
         ws = wb.create_sheet('Solar consolidado' if number == 1 else f'Solar {number}')
         ws.freeze_panes = 'A2'
@@ -1117,8 +1120,8 @@ def crear_reporte_solar_consolidado(filas, max_filas=1_048_576):
         cells = []
         for title in header:
             cell = WriteOnlyCell(ws, value=title)
-            cell.font = Font(bold=True, color='FFFFFF')
-            cell.fill = PatternFill('solid', fgColor='0F3B63')
+            cell.font = header_font
+            cell.fill = header_fill
             cells.append(cell)
         ws.append(cells)
         return ws
@@ -1133,12 +1136,11 @@ def crear_reporte_solar_consolidado(filas, max_filas=1_048_576):
                 ws = nueva_hoja(sheet)
                 count = 1
             values = list(row)
-            if 'valor_cop' in header:
-                index = header.index('valor_cop')
-                if values[index] is not None:
-                    cell = WriteOnlyCell(ws, value=values[index])
+            if cop_index is not None:
+                if values[cop_index] is not None:
+                    cell = WriteOnlyCell(ws, value=values[cop_index])
                     cell.number_format = '"COP" #,##0.00'
-                    values[index] = cell
+                    values[cop_index] = cell
             ws.append(values)
             count += 1
         ws.auto_filter.ref = f'A1:{get_column_letter(len(header))}{count}'

@@ -49,6 +49,15 @@ def solar_branches():
                     raise ValueError("missing or ambiguous " + alias)
                 return matches[0]
             branches[device] = {"gateway": gateway, "power": unit("PTotal"), "energy": unit("kWh_totalExp")}
+            # El contrato anterior «energy» permanece asociado a EPExp.
+            if any(r.get("alias") == "kWh_total" for r in registers):
+                branches[device]["positive_energy"] = unit("kWh_total")
+                branches[device]["reverse_energy"] = branches[device]["energy"]
         except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError, ValueError) as exc:
             raise SolarConfigurationError("Invalid solar configuration: " + name) from exc
+    production_files = {Path(os.getenv(name, '')).name.lower() for name in ('CFG_MEATROL1', 'CFG_MEATROL2')}
+    production_db = os.getenv('SAMEE_DB_PATH', '').replace('\\', '/').lower() == '/home/pi/samee200-paneles/scr/data/samee100.db'
+    if os.getenv("SAMEE_SOLAR_SITE", "").strip().lower() == "alkosto" or production_db or production_files == {'meatrolme337.yml', 'meatrolme3372.yml'}:
+        if set(branches) != {60, 61} or any(b["gateway"] != 17 or b.get("positive_energy") != 100 or b["energy"] != 104 or b["power"] != 61 for b in branches.values()):
+            raise SolarConfigurationError("Alkosto requiere gateway 17, dispositivos 60 y 61 y unidades 61/100/104")
     return branches

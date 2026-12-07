@@ -4,6 +4,7 @@ Los límites temporales son política provisional, no calibración metrológica.
 """
 import math
 import os
+import sqlite3
 from bisect import bisect_right
 from datetime import datetime, timedelta, timezone
 
@@ -126,7 +127,25 @@ def _total(values):
             'quality': 'completo' if len(valid) == 2 else ('parcial' if valid else 'sin_datos')}
 
 
-def resumen(conn, start, end, now, limitar_energia=True, branches=None):
+def _generation_energy(samples, conflict, start, end, metrological_event=False):
+    """Solo el subintervalo observado/interpolable; nunca extrapola."""
+    if len(samples) < 2:
+        return _energy(samples, conflict, start, end)
+    a, b = max(start, samples[0][0]), min(end, samples[-1][0])
+    if a >= b:
+        return _energy(samples, conflict, start, end)
+    result = _energy(samples, conflict, a, b)
+    if result['kwh'] is not None and (a != start or b != end):
+        result['quality'] = 'parcial'
+        result['cobertura']['completa'] = False
+    # El día de la intervención es conocido, no su hora. No se inventa corte.
+    day_start = int(datetime(2026, 12, 7, 5, tzinfo=timezone.utc).timestamp())
+    if metrological_event and result['kwh'] is not None and start < day_start + 86400 and end > day_start:
+        result['quality'] = 'discontinuidad_metrologica_incierta'
+    return result
+
+
+def resumen(conn, start, end, now, limitar_energia=True, branches=None, _generation=False):
     """Intervalo UTC [inicio, fin); el contador en fin define la frontera."""
     if branches is None:
         from db.solar_config import solar_branches
@@ -147,7 +166,7 @@ def resumen(conn, start, end, now, limitar_energia=True, branches=None):
             'potencia_timestamp_utc': latest[0] if latest else None,
             'potencia_quality': 'valido_provisional' if recent else ('duplicado_conflictivo_o_invalido' if power_bad else 'ausente_o_desactualizada'),
             'potencia_serie_kw': [{'timestamp_utc': ts, 'valor': value} for ts, value in power] if not power_bad else [],
-            'exportacion_periodo': _energy(energy, energy_bad, start, end),
+            'exportacion_periodo': _generation_energy(energy, energy_bad, start, end, set(branches) == {60, 61} and all(b['gateway'] == 17 for b in branches.values())) if _generation else _energy(energy, energy_bad, start, end),
             'contador_exportacion_kwh': observed[-1][1] if observed and not energy_bad and observed[-1][1] >= 0 else None,
             'contador_timestamp_utc': observed[-1][0] if observed else None,
         }
@@ -208,20 +227,24 @@ def resumen(conn, start, end, now, limitar_energia=True, branches=None):
             return None
         a, b = rows[index], rows[index+1]
         return a[1] + (b[1]-a[1]) * (ts-a[0]) / (b[0]-a[0])
-    baselines = {str(i): counter_at(str(i), start) for i in DEVICES}
+    baselines = {str(i): counter_at(str(i), devices[str(i)]['exportacion_periodo']['cobertura']['inicio_utc'] if _generation and devices[str(i)]['exportacion_periodo']['kwh'] is not None else start) for i in DEVICES}
     energy_series = []
     for ts in timeline:
         values = {}
         for i in DEVICES:
             key = str(i)
-            value = counter_at(key, ts) if devices[key]['exportacion_periodo']['kwh'] is not None else None
+            coverage = devices[key]['exportacion_periodo']['cobertura']
+            value = counter_at(key, ts) if devices[key]['exportacion_periodo']['kwh'] is not None and coverage['inicio_utc'] <= ts <= coverage['fin_utc'] else None
             values[key] = round(value-baselines[key], 3) if value is not None and baselines[key] is not None else None
         complete = all(v is not None for v in values.values())
         estimated = any(devices[str(i)]['exportacion_periodo']['quality'] == 'estimado' or ts not in timestamp_sets[str(i)] for i in DEVICES)
+        point_quality = ('estimado' if estimated else 'observado') if complete else 'insuficiente'
+        if _generation and complete and any(devices[str(i)]['exportacion_periodo']['quality'] not in ('valido', 'estimado') for i in DEVICES):
+            point_quality = 'parcial_o_incierto'
         energy_series.append({'timestamp_utc': ts, 'dispositivos_kwh': values,
                               'total_kwh': round(sum(values.values()), 3) if complete else None,
-                              'quality': ('estimado' if estimated else 'observado') if complete else 'insuficiente'})
-    return {'inicio_utc': start, 'fin_utc': end, 'intervalo': '[inicio, fin)', 'gateway_id': next(iter({x['gateway'] for x in branches.values()})) if len({x['gateway'] for x in branches.values()}) == 1 else None, 'ramas': [{'device_id': d, 'gateway_id': b['gateway']} for d, b in branches.items()],
+                              'quality': point_quality})
+    result = {'inicio_utc': start, 'fin_utc': end, 'intervalo': '[inicio, fin)', 'gateway_id': next(iter({x['gateway'] for x in branches.values()})) if len({x['gateway'] for x in branches.values()}) == 1 else None, 'ramas': [{'device_id': d, 'gateway_id': b['gateway']} for d, b in branches.items()],
             'sentido': 'exportacion', 'generacion_confirmada': False,
             'escala_potencia': 'kW_segun_manual_pendiente_validacion_fisica',
             'politica': {'max_gap_s': _max_gap(), 'max_age_s': MAX_AGE, 'max_skew_s': skew_limit, 'max_delta_kwh': _max_delta()},
@@ -229,12 +252,92 @@ def resumen(conn, start, end, now, limitar_energia=True, branches=None):
             'exportacion_total_kwh': total, 'contador_exportacion_total_kwh': counter_total,
             'potencia_total_serie_kw': power_series, 'exportacion_serie_kwh': energy_series, 'exportacion_serie_limitada': energy_limited, 'participacion_porcentaje': shares,
             'participacion_quality': ('estimada' if any(devices[str(i)]['exportacion_periodo']['quality'] == 'estimado' for i in DEVICES) else 'observada') if all(v is not None for v in shares.values()) else 'no_disponible'}
+    if not _generation and all('positive_energy' in b for b in branches.values()):
+        positive = {d: dict(b, energy=b['positive_energy']) for d, b in branches.items()}
+        gen = resumen(conn, start, end, now, limitar_energia, positive, _generation=True)
+        for key in devices:
+            devices[key]['generacion_periodo'] = gen['dispositivos'][key]['exportacion_periodo']
+            devices[key]['contador_positivo_kwh'] = gen['dispositivos'][key]['contador_exportacion_kwh']
+            devices[key]['contador_positivo_timestamp_utc'] = gen['dispositivos'][key]['contador_timestamp_utc']
+            devices[key]['energia_inversa_periodo'] = devices[key]['exportacion_periodo']
+            devices[key]['contador_inverso_kwh'] = devices[key]['contador_exportacion_kwh']
+            from db.solar_coherencia import comparar_potencia_contador
+            coverage = devices[key]['generacion_periodo']['cobertura']
+            power, power_conflict = _samples(conn, int(key), branches[int(key)]['power'], coverage['inicio_utc'], min(now, coverage['fin_utc']), branches[int(key)]['gateway'])
+            comparable = (len(power) >= 2 and power[0][0] == coverage['inicio_utc']
+                          and power[-1][0] == coverage['fin_utc']
+                          and not power_conflict and devices[key]['generacion_periodo']['quality'] in ('valido', 'estimado'))
+            devices[key]['coherencia_diagnostica'] = comparar_potencia_contador(power if comparable else [], devices[key]['generacion_periodo']['kwh'], _max_gap())
+        periods = [devices[str(d)]['generacion_periodo'] for d in DEVICES]
+        covers = [p['cobertura'] for p in periods]
+        common_start = max(c['inicio_utc'] for c in covers)
+        common_end = min(c['fin_utc'] for c in covers)
+        common = None
+        if all(p['kwh'] is not None for p in periods) and common_start < common_end:
+            common = resumen(conn, common_start, common_end, now, limitar_energia, positive, _generation=True)
+        common_periods = {str(d): common['dispositivos'][str(d)]['exportacion_periodo'] for d in DEVICES} if common else {}
+        valid_common = bool(common) and all(p['kwh'] is not None for p in common_periods.values())
+        total_generation = dict(common['exportacion_total_kwh']) if valid_common else {'valor': None, 'quality': 'cobertura_desalineada' if all(p['kwh'] is not None for p in periods) else 'insuficiente'}
+        qualities = [p['quality'] for p in common_periods.values()]
+        reliable = valid_common and all(q in ('valido', 'estimado') for q in qualities)
+        if valid_common and (common_start != start or common_end != end or not reliable):
+            total_generation['quality'] = 'parcial' if reliable else 'discontinuidad_metrologica_incierta'
+        if valid_common:
+            total_generation['cobertura'] = {'inicio_utc': common_start, 'fin_utc': common_end, 'completa': common_start == start and common_end == end}
+        result.update(generacion_total_kwh=total_generation, generacion_serie_kwh=common['exportacion_serie_kwh'] if valid_common else [],
+                      generacion_comun_por_rama=common_periods,
+                      participacion_generacion_porcentaje=common['participacion_porcentaje'] if reliable else {str(d): None for d in DEVICES},
+                      participacion_generacion_quality=common['participacion_quality'] if reliable else 'no_disponible',
+                      energia_inversa_total_kwh=total,
+                      metrologia={'intervencion_fecha_local': '2026-12-07', 'hora': 'no_confirmada', 'escala': 'pendiente_validacion'})
+    elif not _generation:
+        for key in devices:
+            devices[key]['generacion_periodo'] = _energy([], False, start, end)
+        result.update(generacion_total_kwh={'valor': None, 'quality': 'sin_configuracion'},
+                      generacion_serie_kwh=[], participacion_generacion_porcentaje={str(d): None for d in DEVICES},
+                      participacion_generacion_quality='no_disponible')
+    return result
 
 
 COLOMBIA = timezone(timedelta(hours=-5))
 
 
 def agrupaciones(conn, start, end, granularity, now, branches=None):
+    """Materializa una vez las muestras relevantes en SQLite temporal indexado.
+
+    Conserva filas originales, duplicados y validaciones del cálculo existente.
+    El almacenamiento temporal es privado; la base fuente solo se lee.
+    """
+    if branches is None:
+        from db.solar_config import solar_branches
+        branches = solar_branches()
+    if granularity not in ('dia', 'mes'):
+        raise ValueError('agrupación inválida')
+    temporary = sqlite3.connect('')
+    try:
+        temporary.executescript('CREATE TABLE dispositivos(device_id INTEGER PRIMARY KEY, gateway_id INTEGER);'
+            'CREATE TABLE mediciones_detalle(id INTEGER PRIMARY KEY, timestamp_utc TEXT, valor REAL, device_id TEXT, gateway_id INTEGER, source_type TEXT, unit_id INTEGER);')
+        temporary.executemany('INSERT INTO dispositivos VALUES(?,?)', ((d,b['gateway']) for d,b in branches.items()))
+        for device, config in branches.items():
+            units = {config['power'], config['energy']}
+            if 'positive_energy' in config:
+                units.add(config['positive_energy'])
+            placeholders = ','.join('?' for _ in units)
+            rows = conn.execute('''SELECT md.id, md.timestamp_utc, md.valor, md.device_id, md.gateway_id, md.source_type, md.unit_id
+                FROM mediciones_detalle md JOIN dispositivos d ON d.device_id = CAST(md.device_id AS INTEGER)
+                WHERE TRIM(md.device_id) = ? AND d.gateway_id = ? AND (md.gateway_id IS NULL OR md.gateway_id = ?)
+                  AND (md.source_type = 'device' OR md.source_type IS NULL)
+                  AND md.unit_id IN (''' + placeholders + ''') AND md.timestamp_utc NOT GLOB '*[^0-9]*'
+                  AND md.timestamp_utc <> '' AND CAST(md.timestamp_utc AS INTEGER) BETWEEN ? AND ?''',
+                  (str(device), config['gateway'], config['gateway'], *sorted(units), max(0, start-_max_gap()), min(now, end+_max_gap())))
+            temporary.executemany('INSERT INTO mediciones_detalle VALUES(?,?,?,?,?,?,?)', (tuple(row) for row in rows))
+        temporary.execute('CREATE INDEX idx_solar_temporal ON mediciones_detalle(TRIM(device_id),unit_id,CAST(timestamp_utc AS INTEGER))')
+        return _agrupaciones_original(temporary, start, end, granularity, now, branches)
+    finally:
+        temporary.close()
+
+
+def _agrupaciones_original(conn, start, end, granularity, now, branches=None, _generation=False):
     """Períodos civiles Colombia intersectados con el intervalo UTC solicitado."""
     if branches is None:
         from db.solar_config import solar_branches
@@ -256,7 +359,7 @@ def agrupaciones(conn, start, end, granularity, now, branches=None):
         meters = {}
         for device in DEVICES:
             samples, conflict = _samples(conn, device, branches[device]["energy"], max(0, a-_max_gap()), min(now, b+_max_gap()), branches[device]["gateway"])
-            meters[str(device)] = _energy(samples, conflict, a, b)
+            meters[str(device)] = _generation_energy(samples, conflict, a, b, set(branches) == {60, 61} and all(x['gateway'] == 17 for x in branches.values())) if _generation else _energy(samples, conflict, a, b)
         values = [meters[str(i)]['kwh'] for i in DEVICES]
         total = _total(values)
         shares = {str(i): None for i in DEVICES}
@@ -268,8 +371,16 @@ def agrupaciones(conn, start, end, granularity, now, branches=None):
                         'dispositivos': meters, 'total_kwh': total, 'participacion_porcentaje': shares,
                         'participacion_quality': ('estimada' if estimated else 'observada') if all(v is not None for v in shares.values()) else 'no_disponible'})
         current = following
-    return {'agrupacion': granularity, 'zona_horaria': 'America/Bogota', 'unidad': 'kWh',
+    result = {'agrupacion': granularity, 'zona_horaria': 'America/Bogota', 'unidad': 'kWh',
             'sentido': 'exportacion', 'generacion_confirmada': False, 'periodos': periods}
+    if not _generation and all('positive_energy' in b for b in branches.values()):
+        for old in periods:
+            group = resumen(conn, old['inicio_utc'], old['fin_utc'], now, branches=branches)
+            old['generacion'] = {'dispositivos': {key: value['generacion_periodo'] for key, value in group['dispositivos'].items()},
+                                 'dispositivos_cobertura_comun': group['generacion_comun_por_rama'],
+                                 'total_kwh': group['generacion_total_kwh'],
+                                 'participacion_porcentaje': group['participacion_generacion_porcentaje']}
+    return result
 
 
 def reducir_potencia_visual(puntos, limite, max_gap):

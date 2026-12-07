@@ -44,15 +44,16 @@
     function draw() {
         const ids = data ? (data.ramas ? data.ramas.map(x => String(x.device_id)) : Object.keys(data.dispositivos)) : ['29','30'];
         for (const [id, meter] of [['solarV29',ids[0]],['solarV30',ids[1]],['solarVT','total']]) {
-            const energy = !data ? null : meter === 'total' ? data.exportacion_total_kwh.valor : data.dispositivos[meter].exportacion_periodo.kwh;
+            const period = !data ? null : meter === 'total' ? (data.generacion_total_kwh || data.exportacion_total_kwh) : (data.dispositivos[meter].generacion_periodo || data.dispositivos[meter].exportacion_periodo);
+            const energy = !period ? null : data.generacion_total_kwh && !['completo','valido','estimado'].includes(period.quality) ? null : (meter === 'total' ? period.valor : period.kwh);
             document.getElementById(id).textContent = display(energy);
         }
         if (chart) { chart.destroy(); chart = null; }
         if (!data || rate === null) return;
         const datasets = [...ids,'total'].map((meter,index) => ({
             label:['ME337-1','ME337-2','Total'][index],
-            data:data.exportacion_serie_kwh.map(point => {
-                const value = meter === 'total' ? point.total_kwh : point.dispositivos_kwh[meter];
+            data:(data.generacion_serie_kwh || data.exportacion_serie_kwh).map(point => {
+                const value = data.generacion_total_kwh && data.generacion_total_kwh.quality !== 'completo' ? null : (meter === 'total' ? point.total_kwh : point.dispositivos_kwh[meter]);
                 const amount = cents(value);
                 return {x:point.timestamp_utc, y:typeof amount === 'bigint' ? Number(amount)/100 : null, quality:point.quality};
             }), borderColor:colors[index], pointRadius:0, borderWidth:2, spanGaps:false

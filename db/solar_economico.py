@@ -66,3 +66,21 @@ def valoracion(data, rate, source, include_series=True):
              'estado_total': estado_importe(p['total_kwh'], rate)}
             for p in data['exportacion_serie_kwh']]
     return result
+
+
+def valoracion_generacion(data, rate, source, include_series=True):
+    """Contrato separado: referencia de generación, sin alterar exportación."""
+    safe = {'valido', 'estimado'}
+    devices = {}
+    for key, meter in data['dispositivos'].items():
+        energy = data.get('generacion_comun_por_rama', {}).get(key, meter.get('generacion_periodo', {}))
+        value = energy.get('kwh') if energy.get('quality') in safe and data.get('generacion_total_kwh', {}).get('quality') == 'completo' else None
+        devices[key] = {'valor_cop': importe(value, rate), 'quality': energy.get('quality', 'sin_datos'),
+                        'estado': estado_importe(value, rate)}
+    total = data.get('generacion_total_kwh', {})
+    value = total.get('valor') if total.get('quality') == 'completo' else None
+    return {'moneda': 'COP', 'tarifa_cop_kwh': str(rate), 'fuente_tarifa': source,
+            'naturaleza': 'referencia_generacion', 'dispositivos': devices,
+            'total': {'valor_cop': importe(value, rate), 'quality': total.get('quality', 'sin_datos'), 'estado': estado_importe(value, rate)},
+            'participacion_porcentaje': data.get('participacion_generacion_porcentaje', {}),
+            'participacion_quality': data.get('participacion_generacion_quality', 'no_disponible')}

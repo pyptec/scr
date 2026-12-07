@@ -71,26 +71,28 @@
         const ids = data.ramas ? data.ramas.map(x => String(x.device_id)) : Object.keys(meters);
         for (const [index, id] of ids.entries()) {
             const slot = ['29', '30'][index];
-            const meter=meters[id], energy=meter.exportacion_periodo;
+            const meter=meters[id], energy=meter.generacion_periodo || meter.exportacion_periodo;
             $(`solarP${slot}`).textContent = `${fmt(meter.potencia_kw)}${meter.potencia_kw == null ? '' : ' kW'}`;
             $(`solarPQ${slot}`).textContent = `${meter.potencia_quality} · ${meter.potencia_timestamp_utc == null ? 'sin lectura' : date(meter.potencia_timestamp_utc)}`;
             $(`solarE${slot}`).textContent = `${fmt(energy.kwh)}${energy.kwh == null ? '' : ' kWh'}`;
-            $(`solarEQ${slot}`).textContent = `${energy.quality} · cobertura ${energy.cobertura.completa ? 'completa' : 'insuficiente'} · saltos ${energy.control_salto}`;
+            $(`solarEQ${slot}`).textContent = `${energy.quality} · cobertura ${energy.cobertura.completa ? 'completa' : `${date(energy.cobertura.inicio_utc)} ? ${date(energy.cobertura.fin_utc)} (parcial)`} · saltos ${energy.control_salto}`;
         }
         $('solarPT').textContent = `${fmt(data.potencia_total_kw.valor)}${data.potencia_total_kw.valor == null ? '' : ' kW'}`;
         $('solarPQT').textContent = data.potencia_total_kw.quality;
-        $('solarET').textContent = `${fmt(data.exportacion_total_kwh.valor)}${data.exportacion_total_kwh.valor == null ? '' : ' kWh'}`;
-        $('solarEQT').textContent = `${data.exportacion_total_kwh.quality} · participación ${data.participacion_quality}`;
+        $('solarET').textContent = `${fmt((data.generacion_total_kwh || data.exportacion_total_kwh).valor)}${(data.generacion_total_kwh || data.exportacion_total_kwh).valor == null ? '' : ' kWh'}`;
+        const totalCoverage = data.generacion_total_kwh && data.generacion_total_kwh.cobertura;
+        $('solarEQT').textContent = `${(data.generacion_total_kwh || data.exportacion_total_kwh).quality} · participación ${(data.participacion_generacion_quality || data.participacion_quality)}${totalCoverage ? ` · cobertura común ${date(totalCoverage.inicio_utc)} — ${date(totalCoverage.fin_utc)}` : ''}`;
         const powerRows=[meters[ids[0]].potencia_serie_kw, meters[ids[1]].potencia_serie_kw, data.potencia_total_serie_kw];
         const power=powerRows.map((rows,i)=>({label:['ME337-1','ME337-2','Total'][i],data:(data.visualizacion ? seriesWithGaps(rows,data.politica.max_gap_s,true) : reduce(seriesWithGaps(rows,data.politica.max_gap_s))),borderColor:colors[i],pointRadius:0,borderWidth:2,spanGaps:false}));
         let duration=line('solarPower',power,'kW');
-        const energy=data.exportacion_serie_kwh;
+        const energy=(data.generacion_serie_kwh || data.exportacion_serie_kwh);
         const energySets=[...ids,'total'].map((id,i)=>({label:['ME337-1','ME337-2','Total'][i],data:reduce(energy.map(p=>({x:p.timestamp_utc,y:id==='total'?p.total_kwh:p.dispositivos_kwh[id]}))),borderColor:colors[i],pointRadius:0,borderWidth:2,spanGaps:false}));
         duration+=line('solarEnergy',energySets,'kWh');
-        const shares=data.participacion_porcentaje;
+        const shares=(data.participacion_generacion_porcentaje || data.participacion_porcentaje);
+        const common = data.generacion_comun_por_rama || {};
         if (shares[ids[0]] !== null && shares[ids[1]] !== null) {
-            $('solarParticipation').textContent = `ME337-1: ${fmt(meters[ids[0]].exportacion_periodo.kwh)} kWh (${fmt(shares[ids[0]])} %) · ME337-2: ${fmt(meters[ids[1]].exportacion_periodo.kwh)} kWh (${fmt(shares[ids[1]])} %) · ${data.participacion_quality}`;
-            charts.solarPie = new Chart($('solarPie'), {type:'doughnut',data:{labels:['ME337-1','ME337-2'],datasets:[{data:[meters[ids[0]].exportacion_periodo.kwh,meters[ids[1]].exportacion_periodo.kwh],backgroundColor:colors.slice(0,2)}]},options:{responsive:true,maintainAspectRatio:false,animation:false}});
+            $('solarParticipation').textContent = `Cobertura común · ME337-1: ${fmt((common[ids[0]] || meters[ids[0]].generacion_periodo || meters[ids[0]].exportacion_periodo).kwh)} kWh (${fmt(shares[ids[0]])} %) · ME337-2: ${fmt((common[ids[1]] || meters[ids[1]].generacion_periodo || meters[ids[1]].exportacion_periodo).kwh)} kWh (${fmt(shares[ids[1]])} %) · ${(data.participacion_generacion_quality || data.participacion_quality)}`;
+            charts.solarPie = new Chart($('solarPie'), {type:'doughnut',data:{labels:['ME337-1','ME337-2'],datasets:[{data:[shares[ids[0]],shares[ids[1]]],backgroundColor:colors.slice(0,2)}]},options:{responsive:true,maintainAspectRatio:false,animation:false}});
         } else $('solarParticipation').textContent = 'Participación no disponible: cobertura insuficiente o total cero.';
         return duration;
     }
@@ -113,7 +115,7 @@
             if (window.solarEconomico) window.solarEconomico.setData(data);
             $('solarEstado').dataset.renderMs = String(Math.round(ms));
             $('solarEstado').dataset.processMs = String(Math.round(Math.max(0, performance.now()-drawStarted-ms)));
-            $('solarEstado').textContent = `Consulta cargada · participación ${data.participacion_quality} · escala de potencia provisional`;
+            $('solarEstado').textContent = `Consulta cargada · participación ${(data.participacion_generacion_quality || data.participacion_quality)} · escala de potencia provisional`;
             $('solarCsv').disabled = $('solarExcel').disabled = Boolean(window.solarEconomico && !window.solarEconomico.valid());
             if (typeof actualizarTodo === 'function') actualizarTodo();
         } catch (error) { if (id===requestId) reset(error.message); }

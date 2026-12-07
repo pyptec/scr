@@ -1,0 +1,74 @@
+"""Navegador local con fixture sintético basado en lecturas de campo informadas."""
+import os, sqlite3, sys, tempfile, threading, uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+from werkzeug.serving import make_server
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+with tempfile.TemporaryDirectory(prefix='samee_08d_browser_') as temp:
+    path = Path(temp) / 'synthetic.db'
+    db = sqlite3.connect(path)
+    db.executescript((ROOT / 'db/schema.sql').read_text(encoding='utf-8'))
+    db.execute('CREATE TABLE samee_demo_metadata(marker TEXT)')
+    db.execute("INSERT INTO samee_demo_metadata VALUES('SAMEE200_SIMULACION_08C14')")
+    db.executemany('INSERT INTO dispositivos(device_id,gateway_id,nombre) VALUES(?,17,?)', [(60,'ME337-1 SIMULADO'),(61,'ME337-2 SIMULADO')])
+    start = int(datetime(2026,12,7,18,45,tzinfo=timezone.utc).timestamp())
+    for device, offsets, powers, counters, reverse in (
+        (60,[0,600,1200,1800,2400],[7.2,7.1,5.5,7.4,8.7],[46,47,48,49,51],9),
+        (61,[2,602,1203,1803,2403],[10.4,10.2,8.2,10.8,12.4],[91,93,94,96,98],0)):
+        for offset, power, counter in zip(offsets,powers,counters):
+            for unit, value in ((61,power),(100,counter),(104,reverse)):
+                db.execute('INSERT INTO mediciones_detalle(timestamp_utc,device_id,gateway_id,source_type,unit_id,valor,created_at) VALUES(?,?,?,?,?,?,?)', (str(start+offset),str(device),17,'device',unit,value,'synthetic'))
+    db.commit(); db.close()
+    os.environ['SAMEE_DB_PATH'] = os.environ['SAMEE_DEMO_DB'] = str(path)
+    import api.app as module
+    module._solar_branches = lambda: {d:{'gateway':17,'power':61,'energy':104,'positive_energy':100} for d in (60,61)}
+    server = make_server('127.0.0.1',0,module.app,threaded=True)
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True,executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe')
+            base = f'http://127.0.0.1:{server.server_port}'
+            for width in (1366,768,390,360):
+                page = browser.new_page(viewport={'width':width,'height':900})
+                errors=[]; page.on('pageerror',lambda error: errors.append(str(error)))
+                page.goto(base+'/dashboard/resumen',wait_until='load')
+                page.locator('#fechaInicioReporte').fill('2026-12-07T13:45')
+                page.locator('#fechaFinReporte').fill('2026-12-07T14:26')
+                with page.expect_response(lambda response: '/api/solar/consolidado?' in response.url and response.status == 200) as captured:
+                    page.locator('#solarFiltro').evaluate("el => el.requestSubmit()")
+                data=captured.value.json()
+                assert data['generacion_total_kwh']['valor'] > 0, data
+                assert data['exportacion_total_kwh']['valor'] is None or data['exportacion_total_kwh']['valor'] == 0
+                assert data['generacion_total_kwh']['quality'] == 'discontinuidad_metrologica_incierta'
+                page.wait_for_function("document.getElementById('solarEstado').textContent.includes('Consulta cargada')")
+                expected = page.evaluate("value => `${Number(value).toLocaleString('es-CO',{maximumFractionDigits:3})} kWh`", data['generacion_total_kwh']['valor'])
+                assert page.locator('#solarET').inner_text() == expected
+                plotted = page.evaluate("() => Chart.getChart('solarEnergy').data.datasets[2].data.map(p => p.y)")
+                assert plotted == [point['total_kwh'] for point in data['generacion_serie_kwh']]
+                assert page.evaluate("() => Chart.getChart('solarEnergy').data.datasets.some(d => d.data.some(p => p.y > 0))")
+                assert page.evaluate("() => Chart.getChart('solarPower').data.datasets.some(d => d.data.some(p => p.y > 0))")
+                assert page.evaluate('document.documentElement.clientWidth===document.documentElement.scrollWidth')
+                name = f'08d_epimp_{width}_{uuid.uuid4().hex}.png'
+                page.screenshot(path=str(ROOT/'docs/bitacora'/name),full_page=True)
+                print('PASS_SYNTHETIC',width,data['generacion_total_kwh'],name,flush=True)
+                for view in ('detalle','economico','calidad','reportes'):
+                    page.goto(base+'/dashboard/'+view,wait_until='load')
+                    page.locator('#fechaInicioReporte').fill('2026-12-07T13:45')
+                    page.locator('#fechaFinReporte').fill('2026-12-07T14:26')
+                    with page.expect_response(lambda response: '/api/solar/consolidado?' in response.url and response.status == 200) as response:
+                        page.locator('#solarFiltro').evaluate('el => el.requestSubmit()')
+                    assert response.value.json()['generacion_total_kwh']['valor'] == data['generacion_total_kwh']['valor']
+                    page.wait_for_function("document.getElementById('solarEstado').textContent.includes('Consulta cargada')")
+                    assert page.locator('#vista-'+view).is_visible()
+                    assert page.evaluate('document.documentElement.clientWidth===document.documentElement.scrollWidth')
+                    evidence = f'08d_epimp_{width}_{view}_{uuid.uuid4().hex}.png'
+                    page.screenshot(path=str(ROOT/'docs/bitacora'/evidence),full_page=True)
+                    print('VIEW_SYNTHETIC',width,view,evidence,flush=True)
+                assert not errors, errors
+                page.close()
+            browser.close()
+    finally:
+        server.shutdown(); server.server_close()
