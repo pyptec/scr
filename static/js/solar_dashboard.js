@@ -89,9 +89,10 @@
         const energySets=[...ids,'total'].map((id,i)=>({label:['ME337-1','ME337-2','Total'][i],data:reduce(energy.map(p=>({x:p.timestamp_utc,y:id==='total'?p.total_kwh:p.dispositivos_kwh[id]}))),borderColor:colors[i],pointRadius:0,borderWidth:2,spanGaps:false}));
         duration+=line('solarEnergy',energySets,'kWh');
         const shares=(data.participacion_generacion_porcentaje || data.participacion_porcentaje);
+        const shareQuality = (data.participacion_generacion_quality || data.participacion_quality) === 'provisional_discontinuidad_metrologica' ? 'provisional por incertidumbre metrológica' : (data.participacion_generacion_quality || data.participacion_quality);
         const common = data.generacion_comun_por_rama || {};
         if (shares[ids[0]] !== null && shares[ids[1]] !== null) {
-            $('solarParticipation').textContent = `Cobertura común · ME337-1: ${fmt((common[ids[0]] || meters[ids[0]].generacion_periodo || meters[ids[0]].exportacion_periodo).kwh)} kWh (${fmt(shares[ids[0]])} %) · ME337-2: ${fmt((common[ids[1]] || meters[ids[1]].generacion_periodo || meters[ids[1]].exportacion_periodo).kwh)} kWh (${fmt(shares[ids[1]])} %) · ${(data.participacion_generacion_quality || data.participacion_quality)}`;
+            $('solarParticipation').textContent = `Cobertura común · ME337-1: ${fmt((common[ids[0]] || meters[ids[0]].generacion_periodo || meters[ids[0]].exportacion_periodo).kwh)} kWh (${fmt(shares[ids[0]])} %) · ME337-2: ${fmt((common[ids[1]] || meters[ids[1]].generacion_periodo || meters[ids[1]].exportacion_periodo).kwh)} kWh (${fmt(shares[ids[1]])} %) · ${shareQuality}`;
             charts.solarPie = new Chart($('solarPie'), {type:'doughnut',data:{labels:['ME337-1','ME337-2'],datasets:[{data:[shares[ids[0]],shares[ids[1]]],backgroundColor:colors.slice(0,2)}]},options:{responsive:true,maintainAspectRatio:false,animation:false}});
         } else $('solarParticipation').textContent = 'Participación no disponible: cobertura insuficiente o total cero.';
         return duration;

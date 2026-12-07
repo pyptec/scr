@@ -264,10 +264,26 @@ def resumen(conn, start, end, now, limitar_energia=True, branches=None, _generat
             from db.solar_coherencia import comparar_potencia_contador
             coverage = devices[key]['generacion_periodo']['cobertura']
             power, power_conflict = _samples(conn, int(key), branches[int(key)]['power'], coverage['inicio_utc'], min(now, coverage['fin_utc']), branches[int(key)]['gateway'])
-            comparable = (len(power) >= 2 and power[0][0] == coverage['inicio_utc']
-                          and power[-1][0] == coverage['fin_utc']
-                          and not power_conflict and devices[key]['generacion_periodo']['quality'] in ('valido', 'estimado'))
-            devices[key]['coherencia_diagnostica'] = comparar_potencia_contador(power if comparable else [], devices[key]['generacion_periodo']['kwh'], _max_gap())
+            period = devices[key]['generacion_periodo']
+            counter = {'kwh': None, 'quality': 'insuficiente'}
+            reason = 'muestras_potencia_insuficientes'
+            if power_conflict:
+                reason = 'potencia_duplicada_o_invalida'
+            elif period['kwh'] is None:
+                reason = 'contador_' + period['quality']
+            elif len(power) >= 2:
+                first, last = power[0][0], power[-1][0]
+                samples, conflict = _samples(conn, int(key), branches[int(key)]['positive_energy'],
+                                             max(0, first - _max_gap()), min(now, last + _max_gap()), branches[int(key)]['gateway'])
+                counter = _energy(samples, conflict, first, last)
+                reason = 'contador_' + counter['quality'] if counter['kwh'] is None else None
+            diagnostic = comparar_potencia_contador(power if reason is None else [], counter['kwh'], _max_gap())
+            if reason is None and diagnostic['quality'] != 'diagnostico':
+                reason = 'potencia_' + diagnostic['quality']
+            diagnostic.update(muestras_potencia=len(power), comparabilidad_temporal=reason is None,
+                              calidad_contador=counter['quality'], calidad_metrologica=period['quality'],
+                              provisional=period['quality'] == 'discontinuidad_metrologica_incierta', motivo=reason)
+            devices[key]['coherencia_diagnostica'] = diagnostic
         periods = [devices[str(d)]['generacion_periodo'] for d in DEVICES]
         covers = [p['cobertura'] for p in periods]
         common_start = max(c['inicio_utc'] for c in covers)
@@ -280,14 +296,15 @@ def resumen(conn, start, end, now, limitar_energia=True, branches=None, _generat
         total_generation = dict(common['exportacion_total_kwh']) if valid_common else {'valor': None, 'quality': 'cobertura_desalineada' if all(p['kwh'] is not None for p in periods) else 'insuficiente'}
         qualities = [p['quality'] for p in common_periods.values()]
         reliable = valid_common and all(q in ('valido', 'estimado') for q in qualities)
+        provisional = valid_common and all(q in ('valido', 'estimado', 'discontinuidad_metrologica_incierta') for q in qualities) and not reliable
         if valid_common and (common_start != start or common_end != end or not reliable):
             total_generation['quality'] = 'parcial' if reliable else 'discontinuidad_metrologica_incierta'
         if valid_common:
             total_generation['cobertura'] = {'inicio_utc': common_start, 'fin_utc': common_end, 'completa': common_start == start and common_end == end}
         result.update(generacion_total_kwh=total_generation, generacion_serie_kwh=common['exportacion_serie_kwh'] if valid_common else [],
                       generacion_comun_por_rama=common_periods,
-                      participacion_generacion_porcentaje=common['participacion_porcentaje'] if reliable else {str(d): None for d in DEVICES},
-                      participacion_generacion_quality=common['participacion_quality'] if reliable else 'no_disponible',
+                      participacion_generacion_porcentaje=common['participacion_porcentaje'] if reliable or provisional else {str(d): None for d in DEVICES},
+                      participacion_generacion_quality=('provisional_discontinuidad_metrologica' if provisional and all(v is not None for v in common['participacion_porcentaje'].values()) else common['participacion_quality'] if reliable else 'no_disponible'),
                       energia_inversa_total_kwh=total,
                       metrologia={'intervencion_fecha_local': '2026-12-07', 'hora': 'no_confirmada', 'escala': 'pendiente_validacion'})
     elif not _generation:

@@ -43,7 +43,11 @@ with tempfile.TemporaryDirectory(prefix='samee_08d_browser_') as temp:
                 assert data['generacion_total_kwh']['valor'] > 0, data
                 assert data['exportacion_total_kwh']['valor'] is None or data['exportacion_total_kwh']['valor'] == 0
                 assert data['generacion_total_kwh']['quality'] == 'discontinuidad_metrologica_incierta'
+                assert data['participacion_generacion_quality'] == 'provisional_discontinuidad_metrologica'
+                assert all(value is not None for value in data['participacion_generacion_porcentaje'].values())
+                assert all(data['dispositivos'][str(device)]['coherencia_diagnostica']['quality'] == 'diagnostico' for device in (60,61))
                 page.wait_for_function("document.getElementById('solarEstado').textContent.includes('Consulta cargada')")
+                assert 'provisional por incertidumbre metrológica' in page.locator('#solarParticipation').inner_text()
                 expected = page.evaluate("value => `${Number(value).toLocaleString('es-CO',{maximumFractionDigits:3})} kWh`", data['generacion_total_kwh']['valor'])
                 assert page.locator('#solarET').inner_text() == expected
                 plotted = page.evaluate("() => Chart.getChart('solarEnergy').data.datasets[2].data.map(p => p.y)")
