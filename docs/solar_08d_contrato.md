@@ -29,6 +29,14 @@ La fecha de intervención de las bobinas es 2026-12-07, hora desconocida; las
 consultas que intersectan ese día se marcan con incertidumbre metrológica.
 Escala y factor de potencia siguen pendientes de contraste físico.
 
+El detalle calcula máximo y media aritmética sobre las muestras totales
+comparables del intervalo, antes de reducir la serie visual. La suma usa la
+retención causal limitada por `SAMEE_SOLAR_POWER_SKEW_S`; se excluyen muestras
+sin ambas ramas. La media es una media de muestras, no una media ponderada por
+tiempo ni una estimación de los intervalos sin datos. Para kWh/kWp se supone
+que ambas ramas cubren los 268,515 kWp nominales de la planta completa; no se
+aplica el 20 % de pérdidas de referencia a la energía ya medida.
+
 Las agrupaciones copian únicamente las filas relevantes a una base SQLite
 temporal privada e indexada por dispositivo, unidad y timestamp convertido.
 El índice se destruye al cerrar esa base temporal; no se crea ni se cambia

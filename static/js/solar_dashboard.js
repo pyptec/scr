@@ -29,6 +29,7 @@
         ['solarP29','solarP30','solarPT','solarE29','solarE30','solarET'].forEach(id => $(id).textContent = '--');
         ['solarPQ29','solarPQ30','solarPQT','solarEQ29','solarEQ30','solarEQT'].forEach(id => $(id).textContent = '');
         $('solarParticipation').textContent = 'Sin datos comparables.';
+        ['detalleMax','detalleMedia','detalleEspecifica','detalleUltima1','detalleUltima2'].forEach(id => { if ($(id)) $(id).textContent = 'Sin datos'; });
         $('solarEstado').textContent = message;
         $('solarCsv').disabled = $('solarExcel').disabled = true;
     }
@@ -73,20 +74,30 @@
         for (const [index, id] of ids.entries()) {
             const slot = ['29', '30'][index];
             const meter=meters[id], energy=meter.generacion_periodo || meter.exportacion_periodo;
-            $(`solarP${slot}`).textContent = `${fmt(meter.potencia_kw)}${meter.potencia_kw == null ? '' : ' kW'}`;
+            $(`solarP${slot}`).textContent = meter.potencia_kw == null ? 'Sin lectura vigente' : `${fmt(meter.potencia_kw)} kW`;
             $(`solarPQ${slot}`).textContent = `${quality(meter.potencia_quality)} · ${meter.potencia_timestamp_utc == null ? 'sin lectura' : date(meter.potencia_timestamp_utc)}`;
             $(`solarE${slot}`).textContent = `${fmt(energy.kwh)}${energy.kwh == null ? '' : ' kWh'}`;
             $(`solarEQ${slot}`).textContent = `${quality(energy.quality)} · cobertura ${energy.cobertura.completa ? 'completa' : `${date(energy.cobertura.inicio_utc)} — ${date(energy.cobertura.fin_utc)} (parcial)`} · control de saltos ${quality(energy.control_salto)}`;
+            const historical = (meter.potencia_serie_kw || []).filter(p => p.valor != null).at(-1);
+            const historicalNode = $(`detalleUltima${index+1}`);
+            if (historicalNode) historicalNode.textContent = historical ? `${fmt(historical.valor)} kW · ${date(historical.timestamp_utc)}` : 'Sin datos';
         }
-        $('solarPT').textContent = `${fmt(data.potencia_total_kw.valor)}${data.potencia_total_kw.valor == null ? '' : ' kW'}`;
+        $('solarPT').textContent = data.potencia_total_kw.valor == null ? 'Sin lectura vigente' : `${fmt(data.potencia_total_kw.valor)} kW`;
         const powerTimes = ids.filter(id => meters[id].potencia_kw != null && meters[id].potencia_timestamp_utc != null).map(id => `${id === ids[0] ? 'ME337-1' : 'ME337-2'}: ${date(meters[id].potencia_timestamp_utc)}`);
         $('solarPQT').textContent = `${quality(data.potencia_total_kw.quality)}${powerTimes.length ? ' · Lecturas ' + powerTimes.join(' · ') : ' · Sin lectura vigente'}`;
         $('solarET').textContent = `${fmt((data.generacion_total_kwh || data.exportacion_total_kwh).valor)}${(data.generacion_total_kwh || data.exportacion_total_kwh).valor == null ? '' : ' kWh'}`;
         const totalCoverage = data.generacion_total_kwh && data.generacion_total_kwh.cobertura;
         $('solarEQT').textContent = `Calidad: ${quality((data.generacion_total_kwh || data.exportacion_total_kwh).quality)} · Cobertura: ${totalCoverage ? `${totalCoverage.completa ? 'completa' : 'parcial'} (${date(totalCoverage.inicio_utc)} — ${date(totalCoverage.fin_utc)})` : 'no disponible'} · Participación: ${quality(data.participacion_generacion_quality || data.participacion_quality)}`;
+        const stats = data.potencia_periodo || {};
+        if ($('detalleMax')) $('detalleMax').textContent = stats.maximo_kw == null ? 'Sin datos' : `${fmt(stats.maximo_kw)} kW`;
+        if ($('detalleMedia')) $('detalleMedia').textContent = stats.media_muestras_kw == null ? 'Sin datos' : `${fmt(stats.media_muestras_kw)} kW (${stats.muestras_comparables} muestras)`;
+        const generation = data.generacion_total_kwh && data.generacion_total_kwh.valor;
+        const alkostoBranches = data.gateway_id === 17 && ids.length === 2 && ids.includes('60') && ids.includes('61');
+        if ($('detalleEspecifica')) $('detalleEspecifica').textContent = generation == null || !alkostoBranches ? 'Sin datos' : `${fmt(generation / 268.515)} kWh/kWp`;
         const powerRows=[meters[ids[0]].potencia_serie_kw, meters[ids[1]].potencia_serie_kw, data.potencia_total_serie_kw];
-        const power=powerRows.map((rows,i)=>({label:['ME337-1','ME337-2','Total'][i],data:(data.visualizacion ? seriesWithGaps(rows,data.politica.max_gap_s,true) : reduce(seriesWithGaps(rows,data.politica.max_gap_s))),borderColor:colors[i],pointRadius:0,borderWidth:2,spanGaps:false}));
+        const power=powerRows.map((rows,i)=>({label:['ME337-1','ME337-2','Total'][i],data:(data.visualizacion ? seriesWithGaps(rows,data.politica.max_gap_s,true) : reduce(seriesWithGaps(rows,data.politica.max_gap_s))),borderColor:colors[i],pointRadius:i === 2 ? 3 : 0,borderWidth:2,spanGaps:false}));
         let duration=line('solarPower',power,'kW');
+        if ($('solarPowerDetail')) duration+=line('solarPowerDetail',power,'kW');
         const energy=(data.generacion_serie_kwh || data.exportacion_serie_kwh);
         const energySets=[...ids,'total'].map((id,i)=>({label:['ME337-1','ME337-2','Total'][i],data:reduce(energy.map(p=>({x:p.timestamp_utc,y:id==='total'?p.total_kwh:p.dispositivos_kwh[id]}))),borderColor:colors[i],pointRadius:0,borderWidth:2,spanGaps:false}));
         duration+=line('solarEnergy',energySets,'kWh');

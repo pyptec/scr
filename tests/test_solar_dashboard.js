@@ -18,7 +18,7 @@ test('rango Colombia, estado común, datos nulos y exportación solar', async ()
     await elements.solarFiltro.handlers.submit({preventDefault(){}});
     assert.equal(requests[0],'/api/solar/consolidado?inicio=1735707600&fin=1735711200&visual=1');
     assert.equal(elements.solarP29.textContent,'0 kW');
-    assert.equal(elements.solarP30.textContent,'Sin datos');
+    assert.equal(elements.solarP30.textContent,'Sin lectura vigente');
     assert.match(elements.solarParticipation.textContent,/no disponible/);
     assert.equal(charts.length,2);
     elements.solarCsv.handlers.click();

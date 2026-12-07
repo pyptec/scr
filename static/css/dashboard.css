@@ -636,6 +636,8 @@ button:hover,
 .vista-nav a[aria-current=page]{background:#0d3654;border-color:#0d3654;color:#fff}
 .vista-nav a:focus-visible{outline:3px solid #e5a338;outline-offset:2px}
 .vista-panel[hidden]{display:none!important}
+.cards[hidden],.panel-graficas[hidden],.chart-box[hidden]{display:none!important}
+#vista-detalle .solar-cards article:last-child,#vista-detalle .solar-cards #solarEQ29,#vista-detalle .solar-cards #solarEQ30{display:none}
 .vista-panel{padding:26px 0 8px;min-width:0}
 .vista-panel h2{margin:4px 0 8px;color:#103b5b;font-size:1.55rem}
 .vista-panel p{color:#526b7c}

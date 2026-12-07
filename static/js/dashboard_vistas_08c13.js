@@ -29,6 +29,7 @@
     }
     const panels = document.createElement('div'); panels.className = 'vistas'; panels.append(...panes);
     const cards = solar.querySelector('.solar-cards');
+    for (const id of ['solarV29','solarV30']) $(id).parentNode.append(document.createTextNode(' · cobertura común'));
     const grid = solar.querySelector('.solar-charts');
     const graphs = Array.from(grid.children);
     const container = document.querySelector('.container');
@@ -55,7 +56,16 @@
     const detailTable = document.createElement('div');
     detailTable.className = 'tabla-box mt';
     detailTable.innerHTML = '<h3>Mediciones energéticas por rama</h3><p>Generación del período calculada desde EPImp; no es exportación neta a la red.</p><table class="tabla-valores"><thead><tr><th>Rama</th><th>Potencia actual</th><th>Generación del período</th><th>Calidad y cobertura</th></tr></thead><tbody><tr><td>ME337-1</td><td data-copy="solarP29">Sin datos</td><td data-copy="solarE29">Sin datos</td><td data-copy="solarEQ29">Sin datos</td></tr><tr><td>ME337-2</td><td data-copy="solarP30">Sin datos</td><td data-copy="solarE30">Sin datos</td><td data-copy="solarEQ30">Sin datos</td></tr></tbody></table>';
-    panes[1].append(detailTitle, cards, detailTable);
+    const warning = document.createElement('p');
+    warning.className = 'solar-note';
+    warning.innerHTML = 'Mediciones en verificación. <a href="/dashboard/calidad">Consultar calidad y cobertura</a>.';
+    const detailKpis = document.createElement('div'); detailKpis.className = 'resumen-kpis';
+    detailKpis.innerHTML = '<article><span>Potencia máxima total del período</span><strong id="detalleMax">Sin datos</strong><small>Muestras comparables · kW</small></article><article><span>Potencia media total del período</span><strong id="detalleMedia">Sin datos</strong><small>Media aritmética de muestras comparables</small></article><article><span>Generación solar EPImp</span><strong data-copy="solarET">Sin datos</strong><small>Intervalo común</small></article><article><span>Generación específica</span><strong id="detalleEspecifica">Sin datos</strong><small>kWh/kWp · capacidad nominal 268,515 kWp</small></article><article><span>Valor económico de referencia</span><strong data-copy="solarVT">Sin datos</strong><small>Referencia no certificada</small></article>';
+    const historical = document.createElement('div'); historical.className = 'resumen-kpis';
+    historical.innerHTML = '<article><span>Última potencia registrada ME337-1</span><strong id="detalleUltima1">Sin datos</strong></article><article><span>Última potencia registrada ME337-2</span><strong id="detalleUltima2">Sin datos</strong></article>';
+    const detailPlot = document.createElement('div'); detailPlot.className = 'participacion-economica';
+    detailPlot.innerHTML = '<h3>Potencia activa por rama y total</h3><div class="solar-plot"><canvas id="solarPowerDetail"></canvas></div><small>kW · marcas de tiempo en Colombia</small>';
+    panes[1].append(detailTitle, warning, detailKpis, cards, historical, detailPlot);
     const economicTitle = document.createElement('div'); economicTitle.innerHTML = '<span class="vista-eyebrow">VALORACIÓN DE REFERENCIA</span><h2>Análisis económico</h2><p>Valor de referencia de la generación; no representa necesariamente ahorro facturado ni ingresos.</p>';
     const economicCards = document.createElement('div'); economicCards.className = 'resumen-kpis economic-kpis';
     economicCards.innerHTML = '<article><span>ME337-1</span><strong data-copy="solarV29">Sin datos</strong><small data-copy="solarEQ29"></small></article><article><span>ME337-2</span><strong data-copy="solarV30">Sin datos</strong><small data-copy="solarEQ30"></small></article><article><span>Total estimado</span><strong data-copy="solarVT">Sin datos</strong><small data-copy="solarTarifaEstado"></small></article>';
@@ -87,7 +97,10 @@
     $('descargarEconomicoExcel').addEventListener('click', () => $('solarExcel').click());
     syncExports();
     const move = (selector, pane) => { const node = container.querySelector(selector); if (node) pane.append(node); };
-    move('.cards', panes[1]); move('.panel-graficas', panes[1]); move('.chart-box.mt', panes[1]);
+    // Mantener el gráfico genérico para el selector de reportes, fuera del detalle solar.
+    const legacyCards = container.querySelector('.cards');
+    if (legacyCards) legacyCards.hidden = true;
+    move('.panel-graficas', panes[4]); move('.chart-box.mt', panes[4]);
     move('.estado-gateway-box', panes[3]);
     const groupTitle = document.createElement('div');
     groupTitle.innerHTML = '<span class="vista-eyebrow">MONITOREO J1939</span><h2>Grupos electrógenos</h2>';

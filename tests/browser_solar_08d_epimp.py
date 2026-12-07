@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory(prefix='samee_08d_browser_') as temp:
     db.executemany('INSERT INTO dispositivos(device_id,gateway_id,nombre) VALUES(?,17,?)', [(60,'ME337-1 SIMULADO'),(61,'ME337-2 SIMULADO')])
     start = int(datetime(2026,12,7,18,45,tzinfo=timezone.utc).timestamp())
     for device, offsets, powers, counters, reverse in (
-        (60,[0,600,1200,1800,2400],[7.2,7.1,5.5,7.4,8.7],[46,47,48,49,51],9),
+        (60,[0,600,1200,1800,2400],[7.2,7.1,-1.0,7.4,8.7],[46,47,48,49,51],9),
         (61,[2,602,1203,1803,2403],[10.4,10.2,8.2,10.8,12.4],[91,93,94,96,98],0)):
         for offset, power, counter in zip(offsets,powers,counters):
             for unit, value in ((61,power),(100,counter),(104,reverse)):
@@ -73,6 +73,20 @@ with tempfile.TemporaryDirectory(prefix='samee_08d_browser_') as temp:
                     assert response.value.json()['generacion_total_kwh']['valor'] == data['generacion_total_kwh']['valor']
                     page.wait_for_function("document.getElementById('solarEstado').textContent.includes('Consulta cargada')")
                     assert page.locator('#vista-'+view).is_visible()
+                    if view == 'detalle':
+                        assert page.locator('#vista-detalle [data-copy="solarET"]').inner_text() == expected
+                        assert page.locator('#vista-detalle [data-copy="solarVT"]').inner_text() == page.locator('#solarVT').inner_text()
+                        assert 'Mediciones en verificación' in page.locator('#vista-detalle').inner_text()
+                        assert page.locator('#detalleMax').inner_text().startswith(str(data['potencia_periodo']['maximo_kw']).replace('.', ','))
+                        assert 'muestras' in page.locator('#detalleMedia').inner_text()
+                        specific = page.evaluate("x => `${(x / 268.515).toLocaleString('es-CO',{maximumFractionDigits:3})} kWh/kWp`", data['generacion_total_kwh']['valor'])
+                        assert page.locator('#detalleEspecifica').inner_text() == specific
+                        assert 'Sin lectura vigente' in page.locator('#solarP29').inner_text()
+                        assert 'kW' in page.locator('#detalleUltima1').inner_text()
+                        assert page.evaluate("() => Chart.getChart('solarPowerDetail').data.datasets[0].data.some(p => p.y < 0)")
+                        assert page.evaluate("() => Chart.getChart('solarPowerDetail').data.datasets.map(x => x.label).join(',')") == 'ME337-1,ME337-2,Total'
+                        for legacy in ('Consumo Periodo', 'Ahorro Estimado', 'CO₂ Evitado', 'Potencia Activa Total -'):
+                            assert legacy not in page.locator('#vista-detalle').inner_text()
                     assert page.evaluate('document.documentElement.clientWidth===document.documentElement.scrollWidth')
                     evidence = f'08d_epimp_{width}_{view}_{uuid.uuid4().hex}.png'
                     page.screenshot(path=str(ROOT/'docs/bitacora'/evidence),full_page=True)
