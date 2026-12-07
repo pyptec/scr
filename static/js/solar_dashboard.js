@@ -6,6 +6,7 @@
     let requestId = 0;
     let range = null;
     const fmt = value => value === null || value === undefined ? 'Sin datos' : Number(value).toLocaleString('es-CO', {maximumFractionDigits: 3});
+    const quality = value => ({completo:'Completa',valido:'Válida',estimado:'Estimada',observada:'Observada',estimada:'Estimada',valido_provisional:'Lectura provisional',discontinuidad_metrologica_incierta:'Provisional: incertidumbre metrológica',provisional_discontinuidad_metrologica:'Provisional por incertidumbre metrológica',parcial:'Parcial',insuficiente:'Información insuficiente',sin_datos:'Sin datos',no_disponible:'No disponible',ausente_o_desactualizada:'Ausente o desactualizada',duplicado_conflictivo_o_invalido:'Lecturas conflictivas o inválidas',contador_decreciente:'Contador decreciente',contador_invalido:'Contador inválido',salto_anomalo:'Salto anómalo',laguna:'Laguna de datos',cobertura_desalineada:'Coberturas sin coincidencia',desalineado:'Lecturas desalineadas',sin_configuracion:'Sin configuración',no_configurado:'sin configurar',configurado:'configurado'})[value] || 'Estado no disponible';
     const date = ts => new Date(ts * 1000).toLocaleString('es-CO', {timeZone:'America/Bogota', year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
     const localInput = ms => {
         const parts = new Intl.DateTimeFormat('en-CA', {timeZone:'America/Bogota',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(ms));
@@ -73,15 +74,16 @@
             const slot = ['29', '30'][index];
             const meter=meters[id], energy=meter.generacion_periodo || meter.exportacion_periodo;
             $(`solarP${slot}`).textContent = `${fmt(meter.potencia_kw)}${meter.potencia_kw == null ? '' : ' kW'}`;
-            $(`solarPQ${slot}`).textContent = `${meter.potencia_quality} · ${meter.potencia_timestamp_utc == null ? 'sin lectura' : date(meter.potencia_timestamp_utc)}`;
+            $(`solarPQ${slot}`).textContent = `${quality(meter.potencia_quality)} · ${meter.potencia_timestamp_utc == null ? 'sin lectura' : date(meter.potencia_timestamp_utc)}`;
             $(`solarE${slot}`).textContent = `${fmt(energy.kwh)}${energy.kwh == null ? '' : ' kWh'}`;
-            $(`solarEQ${slot}`).textContent = `${energy.quality} · cobertura ${energy.cobertura.completa ? 'completa' : `${date(energy.cobertura.inicio_utc)} ? ${date(energy.cobertura.fin_utc)} (parcial)`} · saltos ${energy.control_salto}`;
+            $(`solarEQ${slot}`).textContent = `${quality(energy.quality)} · cobertura ${energy.cobertura.completa ? 'completa' : `${date(energy.cobertura.inicio_utc)} — ${date(energy.cobertura.fin_utc)} (parcial)`} · control de saltos ${quality(energy.control_salto)}`;
         }
         $('solarPT').textContent = `${fmt(data.potencia_total_kw.valor)}${data.potencia_total_kw.valor == null ? '' : ' kW'}`;
-        $('solarPQT').textContent = data.potencia_total_kw.quality;
+        const powerTimes = ids.filter(id => meters[id].potencia_kw != null && meters[id].potencia_timestamp_utc != null).map(id => `${id === ids[0] ? 'ME337-1' : 'ME337-2'}: ${date(meters[id].potencia_timestamp_utc)}`);
+        $('solarPQT').textContent = `${quality(data.potencia_total_kw.quality)}${powerTimes.length ? ' · Lecturas ' + powerTimes.join(' · ') : ' · Sin lectura vigente'}`;
         $('solarET').textContent = `${fmt((data.generacion_total_kwh || data.exportacion_total_kwh).valor)}${(data.generacion_total_kwh || data.exportacion_total_kwh).valor == null ? '' : ' kWh'}`;
         const totalCoverage = data.generacion_total_kwh && data.generacion_total_kwh.cobertura;
-        $('solarEQT').textContent = `${(data.generacion_total_kwh || data.exportacion_total_kwh).quality} · participación ${(data.participacion_generacion_quality || data.participacion_quality)}${totalCoverage ? ` · cobertura común ${date(totalCoverage.inicio_utc)} — ${date(totalCoverage.fin_utc)}` : ''}`;
+        $('solarEQT').textContent = `Calidad: ${quality((data.generacion_total_kwh || data.exportacion_total_kwh).quality)} · Cobertura: ${totalCoverage ? `${totalCoverage.completa ? 'completa' : 'parcial'} (${date(totalCoverage.inicio_utc)} — ${date(totalCoverage.fin_utc)})` : 'no disponible'} · Participación: ${quality(data.participacion_generacion_quality || data.participacion_quality)}`;
         const powerRows=[meters[ids[0]].potencia_serie_kw, meters[ids[1]].potencia_serie_kw, data.potencia_total_serie_kw];
         const power=powerRows.map((rows,i)=>({label:['ME337-1','ME337-2','Total'][i],data:(data.visualizacion ? seriesWithGaps(rows,data.politica.max_gap_s,true) : reduce(seriesWithGaps(rows,data.politica.max_gap_s))),borderColor:colors[i],pointRadius:0,borderWidth:2,spanGaps:false}));
         let duration=line('solarPower',power,'kW');
@@ -89,7 +91,7 @@
         const energySets=[...ids,'total'].map((id,i)=>({label:['ME337-1','ME337-2','Total'][i],data:reduce(energy.map(p=>({x:p.timestamp_utc,y:id==='total'?p.total_kwh:p.dispositivos_kwh[id]}))),borderColor:colors[i],pointRadius:0,borderWidth:2,spanGaps:false}));
         duration+=line('solarEnergy',energySets,'kWh');
         const shares=(data.participacion_generacion_porcentaje || data.participacion_porcentaje);
-        const shareQuality = (data.participacion_generacion_quality || data.participacion_quality) === 'provisional_discontinuidad_metrologica' ? 'provisional por incertidumbre metrológica' : (data.participacion_generacion_quality || data.participacion_quality);
+        const shareQuality = quality(data.participacion_generacion_quality || data.participacion_quality);
         const common = data.generacion_comun_por_rama || {};
         if (shares[ids[0]] !== null && shares[ids[1]] !== null) {
             $('solarParticipation').textContent = `Cobertura común · ME337-1: ${fmt((common[ids[0]] || meters[ids[0]].generacion_periodo || meters[ids[0]].exportacion_periodo).kwh)} kWh (${fmt(shares[ids[0]])} %) · ME337-2: ${fmt((common[ids[1]] || meters[ids[1]].generacion_periodo || meters[ids[1]].exportacion_periodo).kwh)} kWh (${fmt(shares[ids[1]])} %) · ${shareQuality}`;
@@ -116,7 +118,7 @@
             if (window.solarEconomico) window.solarEconomico.setData(data);
             $('solarEstado').dataset.renderMs = String(Math.round(ms));
             $('solarEstado').dataset.processMs = String(Math.round(Math.max(0, performance.now()-drawStarted-ms)));
-            $('solarEstado').textContent = `Consulta cargada · participación ${(data.participacion_generacion_quality || data.participacion_quality)} · escala de potencia provisional`;
+            $('solarEstado').textContent = `Consulta cargada · participación ${quality(data.participacion_generacion_quality || data.participacion_quality)} · escala de potencia provisional`;
             $('solarCsv').disabled = $('solarExcel').disabled = Boolean(window.solarEconomico && !window.solarEconomico.valid());
             if (typeof actualizarTodo === 'function') actualizarTodo();
         } catch (error) { if (id===requestId) reset(error.message); }

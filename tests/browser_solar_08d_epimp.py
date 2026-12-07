@@ -47,7 +47,13 @@ with tempfile.TemporaryDirectory(prefix='samee_08d_browser_') as temp:
                 assert all(value is not None for value in data['participacion_generacion_porcentaje'].values())
                 assert all(data['dispositivos'][str(device)]['coherencia_diagnostica']['quality'] == 'diagnostico' for device in (60,61))
                 page.wait_for_function("document.getElementById('solarEstado').textContent.includes('Consulta cargada')")
-                assert 'provisional por incertidumbre metrológica' in page.locator('#solarParticipation').inner_text()
+                assert 'provisional por incertidumbre metrológica' in page.locator('#solarParticipation').inner_text().lower()
+                assert data['economico_generacion']['provisional'] is True
+                assert data['economico_generacion']['total']['valor_cop'] is not None
+                assert page.locator('#solarVT').inner_text().startswith('COP ')
+                assert 'provisional' in page.locator('#vista-resumen .resumen-kpis').inner_text().lower()
+                page.wait_for_function("() => !!Chart.getChart('participacionEconomica')")
+                assert 'discontinuidad_metrologica_incierta' not in page.locator('#vista-resumen .resumen-kpis').inner_text()
                 expected = page.evaluate("value => `${Number(value).toLocaleString('es-CO',{maximumFractionDigits:3})} kWh`", data['generacion_total_kwh']['valor'])
                 assert page.locator('#solarET').inner_text() == expected
                 plotted = page.evaluate("() => Chart.getChart('solarEnergy').data.datasets[2].data.map(p => p.y)")

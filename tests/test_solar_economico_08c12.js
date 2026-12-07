@@ -3,6 +3,22 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 
+test('generación provisional usa intervalo común y tarifa positiva',()=>{
+    const ids=['solarTarifa','solarTarifaEstado','solarTarifaRestablecer','solarCsv','solarExcel','solarV29','solarV30','solarVT','solarEconomic'];
+    const el=Object.fromEntries(ids.map(id=>[id,{value:'',textContent:'',disabled:false,dataset:{},handlers:{},addEventListener(n,f){this.handlers[n]=f}}]));
+    el.solarTarifa.dataset.default='863.61'; const window={};
+    const ctx={window,document:{getElementById:id=>el[id]},localStorage:{getItem:()=>null,setItem:()=>{}},Chart:function(){this.destroy=()=>{}},Intl,Date,BigInt,Number,String};
+    vm.createContext(ctx); vm.runInContext(fs.readFileSync('static/js/solar_economico.js','utf8'),ctx);
+    const common={'60':{kwh:62,quality:'discontinuidad_metrologica_incierta'},'61':{kwh:115,quality:'discontinuidad_metrologica_incierta'}};
+    const data={dispositivos:{'60':{generacion_periodo:{kwh:70,quality:'discontinuidad_metrologica_incierta'}},'61':{generacion_periodo:{kwh:120,quality:'discontinuidad_metrologica_incierta'}}},generacion_comun_por_rama:common,generacion_total_kwh:{valor:177,quality:'discontinuidad_metrologica_incierta'},generacion_serie_kwh:[]};
+    window.solarEconomico.setData(data);
+    assert.equal(el.solarV29.textContent,'COP 53.543,82');
+    assert.equal(el.solarVT.textContent,'COP 152.858,97');
+    el.solarTarifa.value='0'; el.solarTarifa.handlers.input(); assert.equal(el.solarVT.textContent,'Sin datos');
+    el.solarTarifa.value='-1'; el.solarTarifa.handlers.input(); assert.equal(el.solarVT.textContent,'Sin datos');
+    el.solarTarifa.value='863,61'; el.solarTarifa.handlers.input(); common['60'].quality='salto_anomalo'; window.solarEconomico.setData(data); assert.equal(el.solarVT.textContent,'Sin datos');
+});
+
 test('tarifa colombiana, cálculo, calidad, persistencia y restauración',()=>{
     const ids=['solarTarifa','solarTarifaEstado','solarTarifaRestablecer','solarCsv','solarExcel','solarV29','solarV30','solarVT','solarEconomic'];
     const el=Object.fromEntries(ids.map(id=>[id,{value:'',textContent:'',disabled:false,dataset:{},handlers:{},addEventListener(n,f){this.handlers[n]=f}}]));

@@ -18,6 +18,13 @@ límites efectivos; `generacion_comun_por_rama` contiene los valores usados
 para el total y la participación. Los incrementos individuales conservan su
 propia cobertura. Un total parcial no recibe valoración económica definitiva.
 
+Con cobertura común interpretable e incertidumbre metrológica documentada, una
+tarifa positiva permite mostrar una referencia económica provisional. La API
+indica `provisional` y conserva la calidad metrológica; los valores por rama
+usan el mismo intervalo común que el total. Esta referencia no constituye
+ahorro certificado, facturación ni remuneración por energía entregada a red.
+La participación económica requiere tarifa positiva y total mayor que cero.
+
 La fecha de intervención de las bobinas es 2026-12-07, hora desconocida; las
 consultas que intersectan ese día se marcan con incertidumbre metrológica.
 Escala y factor de potencia siguen pendientes de contraste físico.

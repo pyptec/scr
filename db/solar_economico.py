@@ -70,17 +70,25 @@ def valoracion(data, rate, source, include_series=True):
 
 def valoracion_generacion(data, rate, source, include_series=True):
     """Contrato separado: referencia de generación, sin alterar exportación."""
-    safe = {'valido', 'estimado'}
+    total = data.get('generacion_total_kwh', {})
+    common = data.get('generacion_comun_por_rama', {})
+    safe = {'valido', 'estimado', 'discontinuidad_metrologica_incierta'}
+    provisional = (total.get('quality') == 'discontinuidad_metrologica_incierta'
+                   and set(common) == set(data['dispositivos']) and len(common) > 0
+                   and all(p.get('quality') in safe and p.get('kwh') is not None for p in common.values())
+                   and any(p.get('quality') == 'discontinuidad_metrologica_incierta' for p in common.values())
+                   and total.get('valor') is not None and rate > 0)
+    allowed = total.get('quality') == 'completo' or provisional
     devices = {}
     for key, meter in data['dispositivos'].items():
-        energy = data.get('generacion_comun_por_rama', {}).get(key, meter.get('generacion_periodo', {}))
-        value = energy.get('kwh') if energy.get('quality') in safe and data.get('generacion_total_kwh', {}).get('quality') == 'completo' else None
+        energy = common.get(key, meter.get('generacion_periodo', {}))
+        value = energy.get('kwh') if energy.get('quality') in safe and allowed else None
         devices[key] = {'valor_cop': importe(value, rate), 'quality': energy.get('quality', 'sin_datos'),
-                        'estado': estado_importe(value, rate)}
-    total = data.get('generacion_total_kwh', {})
-    value = total.get('valor') if total.get('quality') == 'completo' else None
+                        'estado': estado_importe(value, rate), 'provisional': provisional}
+    value = total.get('valor') if allowed else None
+    shares_allowed = rate > 0 and allowed and value is not None and value > 0 and all(v['valor_cop'] is not None for v in devices.values()) and importe(value, rate) is not None
     return {'moneda': 'COP', 'tarifa_cop_kwh': str(rate), 'fuente_tarifa': source,
-            'naturaleza': 'referencia_generacion', 'dispositivos': devices,
-            'total': {'valor_cop': importe(value, rate), 'quality': total.get('quality', 'sin_datos'), 'estado': estado_importe(value, rate)},
-            'participacion_porcentaje': data.get('participacion_generacion_porcentaje', {}),
-            'participacion_quality': data.get('participacion_generacion_quality', 'no_disponible')}
+            'naturaleza': 'referencia_generacion', 'dispositivos': devices, 'provisional': provisional,
+            'total': {'valor_cop': importe(value, rate), 'quality': total.get('quality', 'sin_datos'), 'estado': estado_importe(value, rate), 'provisional': provisional},
+            'participacion_porcentaje': data.get('participacion_generacion_porcentaje', {}) if shares_allowed else {key: None for key in devices},
+            'participacion_quality': data.get('participacion_generacion_quality', 'no_disponible') if shares_allowed else 'no_disponible'}
