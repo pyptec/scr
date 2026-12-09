@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -14,6 +15,48 @@ NORMAL = GOOD.replace("(LISTEN-ONLY) restart-ms 0", "restart-ms 100")
 
 
 class CanSetupTests(unittest.TestCase):
+    def test_check_config_modes_states_are_read_only(self):
+        linux_stopped = "3: can0: <NOARP,ECHO> mtu 16 state DOWN\n    can <LISTEN-ONLY> state STOPPED restart-ms 0\n      bitrate 250000 sample-point 0.875\n"
+        with patch.object(can, "run", return_value=linux_stopped) as run:
+            can.main(check_config=True)
+            run.assert_called_once_with("-details", "link", "show", "dev", "can0")
+        for mode, up in (("listen-only", GOOD), ("normal-ack", NORMAL)):
+            for state in ("STOPPED", "ERROR-ACTIVE", "ERROR-WARNING", "ERROR-PASSIVE", "BUS-OFF"):
+                for is_up in (False, True):
+                    sample = up.replace("ERROR-ACTIVE", state)
+                    if not is_up:
+                        sample = sample.replace("NOARP,UP,LOWER_UP", "NOARP")
+                    with self.subTest(mode=mode, state=state, up=is_up), patch.object(can, "run", return_value=sample) as run:
+                        can.main(mode=mode, check_config=True)
+                        run.assert_called_once_with("-details", "link", "show", "dev", "can0")
+                        self.assertEqual(can.configured(sample, mode), is_up and state in ("ERROR-ACTIVE", "ERROR-WARNING", "ERROR-PASSIVE"))
+
+    def test_check_config_rejects_mismatch_and_malformed_without_changes(self):
+        stopped = DOWN.replace("ERROR-ACTIVE", "STOPPED")
+        bad = [stopped.replace("LISTEN-ONLY", "LOOPBACK"), stopped.replace("250000", "500000"),
+               stopped.replace("restart-ms 0", "restart-ms 100"), stopped.replace("can0", "can1"),
+               stopped.replace("STOPPED", "UNKNOWN"), "", "can state STOPPED restart-ms 0 bitrate 250000"]
+        for sample in bad:
+            with self.subTest(sample=sample), patch.object(can, "run", return_value=sample) as run:
+                with self.assertRaises(RuntimeError):
+                    can.main(check_config=True)
+                self.assertEqual(run.call_count, 1)
+        with patch.object(can, "run", return_value=stopped) as run:
+            with self.assertRaises(RuntimeError):
+                can.main(mode="normal-ack", check_config=True)
+            self.assertEqual(run.call_count, 1)
+
+    def test_read_only_checks_missing_interface_and_incompatible_arguments(self):
+        with patch.object(can, "run", side_effect=subprocess.CalledProcessError(1, "ip")), patch.object(can.time, "sleep"):
+            with self.assertRaises(RuntimeError):
+                can.main(check_config=True)
+        with patch.object(can, "run") as run:
+            with self.assertRaises(ValueError):
+                can.main(check_only=True, check_config=True)
+            run.assert_not_called()
+        result = subprocess.run([sys.executable, str(Path(can.__file__)), "--check", "--check-config"], capture_output=True)
+        self.assertEqual(result.returncode, 2)
+
     def test_both_ip_output_formats_and_no_false_normal(self):
         real_listen = GOOD.replace("can state ERROR-ACTIVE (LISTEN-ONLY)", "can <LISTEN-ONLY> state ERROR-ACTIVE")
         self.assertTrue(can.configured(real_listen))
