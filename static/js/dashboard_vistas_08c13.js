@@ -82,7 +82,13 @@
     const reportsTitle = document.createElement('div'); reportsTitle.innerHTML = '<span class="vista-eyebrow">DATOS Y DESCARGAS</span><h2>Reportes y exportaciones</h2><p>Las descargas solares usan el último período consultado y la tarifa seleccionada.</p>';
     const exportsPanel = document.createElement('div');
     exportsPanel.innerHTML = '<h3>Exportaciones del período</h3><p>CSV y Excel: máximo 1 día. Una exportación a la vez. Valoración de referencia, no contractual.</p><p id="exportacionEstado" role="status"></p><div class="solar-filter"><button type="button" id="descargarEnergiaCsv" disabled>CSV energético</button><button type="button" id="descargarEnergiaExcel" disabled>Excel energético</button><button type="button" id="descargarEconomicoCsv" disabled>CSV económico</button><button type="button" id="descargarEconomicoExcel" disabled>Excel económico</button></div>';
-    panes[4].append(reportsTitle, exportsPanel);
+    const reportSummary = document.createElement('div');
+    reportSummary.className = 'resumen-kpis';
+    reportSummary.innerHTML = '<article><span>Per\u00edodo consultado</span><strong data-copy="solarPeriodo">Sin consulta</strong><small>Hora Colombia</small></article><article><span>ME337-1 \u00b7 generaci\u00f3n EPImp</span><strong data-copy="solarE29">Sin datos</strong><small data-copy="solarEQ29"></small></article><article><span>ME337-2 \u00b7 generaci\u00f3n EPImp</span><strong data-copy="solarE30">Sin datos</strong><small data-copy="solarEQ30"></small></article><article><span>Generaci\u00f3n total EPImp</span><strong data-copy="solarET">Sin datos</strong><small data-copy="solarEQT"></small></article><article><span>Energ\u00eda inversa EPExp</span><strong id="reporteInversa">Sin datos</strong><small>No equivale a generaci\u00f3n fotovoltaica</small></article><article><span>Potencia total vigente</span><strong data-copy="solarPT">Sin datos</strong><small data-copy="solarPQT"></small></article><article><span>Valor econ\u00f3mico de referencia</span><strong data-copy="solarVT">Sin datos</strong><small data-copy="solarTarifaEstado"></small></article>';
+    const reportWarning = document.createElement('p');
+    reportWarning.className = 'solar-note';
+    reportWarning.textContent = 'Mediciones en verificaci\u00f3n. La valoraci\u00f3n es una referencia, no un ahorro contractual.';
+    panes[4].append(reportsTitle, reportWarning, reportSummary, exportsPanel);
     const exportButtons = ['descargarEnergiaCsv','descargarEnergiaExcel','descargarEconomicoCsv','descargarEconomicoExcel'];
     function syncExports() { exportButtons.forEach(id => { $(id).disabled = $('solarCsv').disabled; }); }
     new MutationObserver(syncExports).observe($('solarCsv'), {attributes:true,attributeFilter:['disabled']});

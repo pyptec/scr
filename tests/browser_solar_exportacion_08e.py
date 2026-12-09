@@ -89,6 +89,13 @@ with tempfile.TemporaryDirectory(prefix='samee_08d_browser_') as temp:
                         for legacy in ('Consumo Periodo', 'Ahorro Estimado', 'CO₂ Evitado', 'Potencia Activa Total -'):
                             assert legacy not in page.locator('#vista-detalle').inner_text()
                     if view == 'reportes':
+                        assert page.locator('#vista-reportes [data-copy="solarET"]').inner_text() == expected
+                        assert page.locator('#vista-reportes [data-copy="solarE29"]').inner_text() == page.locator('#solarE29').inner_text()
+                        assert page.locator('#vista-reportes [data-copy="solarE30"]').inner_text() == page.locator('#solarE30').inner_text()
+                        assert page.locator('#vista-reportes [data-copy="solarVT"]').inner_text() == page.locator('#solarVT').inner_text()
+                        assert 'EPExp' in page.locator('#vista-reportes').inner_text()
+                        assert 'Mediciones en verificaci' in page.locator('#vista-reportes').inner_text()
+                        assert page.locator('#reporteInversa').inner_text() != ''
                         for button, ext in (('descargarEconomicoCsv','csv'), ('descargarEconomicoExcel','xlsx')):
                             with page.expect_download() as downloaded, page.expect_response(lambda r: '/api/solar/exportar?' in r.url) as received:
                                 page.locator('#'+button).click()

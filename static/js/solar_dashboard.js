@@ -29,6 +29,7 @@
         ['solarP29','solarP30','solarPT','solarE29','solarE30','solarET'].forEach(id => $(id).textContent = '--');
         ['solarPQ29','solarPQ30','solarPQT','solarEQ29','solarEQ30','solarEQT'].forEach(id => $(id).textContent = '');
         $('solarParticipation').textContent = 'Sin datos comparables.';
+        if ($('reporteInversa')) $('reporteInversa').textContent = 'Sin datos';
         ['detalleMax','detalleMedia','detalleEspecifica','detalleUltima1','detalleUltima2'].forEach(id => { if ($(id)) $(id).textContent = 'Sin datos'; });
         $('solarEstado').textContent = message;
         $('solarCsv').disabled = $('solarExcel').disabled = true;
@@ -86,6 +87,8 @@
         const powerTimes = ids.filter(id => meters[id].potencia_kw != null && meters[id].potencia_timestamp_utc != null).map(id => `${id === ids[0] ? 'ME337-1' : 'ME337-2'}: ${date(meters[id].potencia_timestamp_utc)}`);
         $('solarPQT').textContent = `${quality(data.potencia_total_kw.quality)}${powerTimes.length ? ' · Lecturas ' + powerTimes.join(' · ') : ' · Sin lectura vigente'}`;
         $('solarET').textContent = `${fmt((data.generacion_total_kwh || data.exportacion_total_kwh).valor)}${(data.generacion_total_kwh || data.exportacion_total_kwh).valor == null ? '' : ' kWh'}`;
+        const reverse = data.exportacion_total_kwh || {};
+        if ($('reporteInversa')) $('reporteInversa').textContent = reverse.valor == null ? 'Sin datos' : `${fmt(reverse.valor)} kWh \u00b7 ${quality(reverse.quality)}`;
         const totalCoverage = data.generacion_total_kwh && data.generacion_total_kwh.cobertura;
         $('solarEQT').textContent = `Calidad: ${quality((data.generacion_total_kwh || data.exportacion_total_kwh).quality)} · Cobertura: ${totalCoverage ? `${totalCoverage.completa ? 'completa' : 'parcial'} (${date(totalCoverage.inicio_utc)} — ${date(totalCoverage.fin_utc)})` : 'no disponible'} · Participación: ${quality(data.participacion_generacion_quality || data.participacion_quality)}`;
         const stats = data.potencia_periodo || {};
