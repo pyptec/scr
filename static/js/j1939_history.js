@@ -28,22 +28,32 @@
     const priorContext = d => (d.prior_observation_context || []).map(g =>
         `ID ${g.gap_id}: ${date(g.started_at_utc)} → ${date(g.recovered_at_utc)} (${g.reason})`).join('; ') || 'Sin dato';
     let offset = 0;
+    let busy = false;
+    const rendered = new WeakMap();
+    const setHtml = (element, markup) => {
+        if (rendered.get(element) === markup) return false;
+        element.innerHTML = markup;
+        rendered.set(element, markup);
+        return true;
+    };
     async function get(path) { const r = await fetch(path); if (!r.ok) throw Error('No disponible'); return r.json(); }
     async function load() {
+        if (busy) return;
+        busy = true;
         try {
             const data = await get('/api/j1939/engine/latest');
             const expected = ['engine_speed','coolant_temperature','engine_total_hours','dc_voltage_field_1'];
-            latest.innerHTML = expected.map(key => {
+            setHtml(latest, expected.map(key => {
                 const s = data.signals.find(x => x.key === key && x.sourceAddress === 'EA');
                 if (!s) return `<article class="j1939-signal">${esc(key)}: Sin dato de SA EA</article>`;
                 const age = (Date.now() - Date.parse(s.timestampUtc)) / 1000;
                 const stale = !Number.isFinite(age) || age < 0 || age > 15;
                 return `<article class="j1939-signal"><span>${esc(s.name)}</span><strong>${fmt(s.value)} ${esc(s.unit)}</strong><small>${stale ? 'DESACTUALIZADO · ' : ''}${esc(s.quality)} · ${esc(s.confidence)} · PGN ${esc(s.pgn)} · SA ${esc(s.sourceAddress)}<br>Muestra: ${date(s.timestampUtc)}<br>Último cambio: ${date(s.lastChangedAt)}<br>Última publicación (${esc(s.publishReason)}): ${date(s.lastPublishedAt)}</small></article>`;
-            }).join('') + `<article class="j1939-signal"><span>Estado del motor</span><strong>${esc(data.engine.state ?? 'UNKNOWN')}</strong><small>${esc(data.engine.quality ?? 'NO_DATA')} · ${data.engine.observationQuotaReached ? 'CUOTA ALCANZADA: nuevas observaciones no se conservan · ' : ''}Última observación: ${date(data.engine.lastObservationUtc)}</small></article>`;
+            }).join('') + `<article class="j1939-signal"><span>Estado del motor</span><strong>${esc(data.engine.state ?? 'UNKNOWN')}</strong><small>${esc(data.engine.quality ?? 'NO_DATA')} · ${data.engine.observationQuotaReached ? 'CUOTA ALCANZADA: nuevas observaciones no se conservan · ' : ''}Última observación: ${date(data.engine.lastObservationUtc)}</small></article>`);
             const page = await get(`/api/j1939/engine/sessions?limit=20&offset=${offset}`);
             const el = document.getElementById('engineHistory');
-            el.innerHTML = page.sessions.length ? '<table><thead><tr><th>Primera observación</th><th>Inicio / parada</th><th>Estado</th><th>RPM inicial observada / máxima / RPM final</th><th>Tiempo verificado</th><th>Horómetro previo h</th><th>Horómetro posterior h</th><th>Incremento horómetro</th><th>Evidencia RAW</th><th>Detalle</th></tr></thead><tbody>' + page.sessions.map(s => `<tr><td>${date(s.observed_from_utc)}</td><td>${startLabel(s)} / ${date(s.ended_at_utc)}</td><td>${esc(s.status)}</td><td>${fmt(s.initial_rpm)} / ${fmt(s.rpm_max)} / ${fmt(s.final_rpm)}</td><td>${duration(s.verified_seconds)}</td><td>${fmt(hours(s.hourmeter_observations?.prior))}</td><td>${fmt(hours(s.hourmeter_observations?.posterior))}</td><td>${esc(increment(s))}</td><td>${esc((s.evidence || []).map(e => e.integrity).join(', ') || 'Sin dato')}</td><td><button type="button" data-session="${esc(s.session_id)}">Detalle</button></td></tr>`).join('') + '</tbody></table>' : 'Sin sesiones';
-            el.querySelectorAll('[data-session]').forEach(button => button.addEventListener('click', async () => {
+            const changed = setHtml(el, page.sessions.length ? '<table><thead><tr><th>Primera observación</th><th>Inicio / parada</th><th>Estado</th><th>RPM inicial observada / máxima / RPM final</th><th>Duración confirmada</th><th>Tiempo verificado</th><th>Horómetro previo h</th><th>Horómetro posterior h</th><th>Incremento horómetro</th><th>Evidencia RAW</th><th>Detalle</th></tr></thead><tbody>' + page.sessions.map(s => `<tr><td>${date(s.observed_from_utc)}</td><td>${startLabel(s)} / ${date(s.ended_at_utc)}</td><td>${esc(s.status)}</td><td>${fmt(s.initial_rpm)} / ${fmt(s.rpm_max)} / ${fmt(s.final_rpm)}</td><td>${duration(s.duration_seconds)}</td><td>${duration(s.verified_seconds)}</td><td>${fmt(hours(s.hourmeter_observations?.prior))}</td><td>${fmt(hours(s.hourmeter_observations?.posterior))}</td><td>${esc(increment(s))}</td><td>${esc((s.evidence || []).map(e => e.integrity).join(', ') || 'Sin dato')}</td><td><button type="button" data-session="${esc(s.session_id)}">Detalle</button></td></tr>`).join('') + '</tbody></table>' : 'Sin sesiones');
+            if (changed) el.querySelectorAll('[data-session]').forEach(button => button.addEventListener('click', async () => {
                 try { const d = await get('/api/j1939/engine/sessions/' + encodeURIComponent(button.dataset.session)); document.getElementById('engineDetail').textContent = `Sesión ${d.session_id}\nInicio: ${d.started_at_utc || 'Arranque no confirmado'}\nConfirmación START: ${d.start_event_id ? 'Automática' : 'No disponible'}\nPrimera observación: ${d.observed_from_utc}\nParada: ${d.ended_at_utc || 'No confirmado'}\nRPM primera observación RUNNING: ${d.initial_rpm ?? 'Sin dato'} · máxima persistida: ${d.rpm_max ?? 'Sin dato'} · final: ${d.final_rpm ?? 'Sin dato'}\nRefrigerante inicial/final: ${hourObservation(d.coolant_observations?.first)} / ${hourObservation(d.coolant_observations?.last)} · máxima de muestras persistidas: ${hourObservation(d.coolant_observations?.maximum)}\nHorómetro asociado START/STOP: ${hours(d.hourmeter_observations?.start) ?? 'Sin dato'} / ${hours(d.hourmeter_observations?.stop) ?? 'Sin dato'} h · Horómetro previo/posterior: ${hourObservation(d.hourmeter_observations?.prior)} / ${hourObservation(d.hourmeter_observations?.posterior)} · diferencia: ${increment(d)} · continuidad: ${d.hourmeter_observations?.continuity ?? 'CONTINUIDAD_NO_DETERMINADA'}\nInforme externo: ${external(d)}\nTiempo transcurrido (${d.elapsed_reference === 'confirmed_start' ? 'START confirmado' : 'primera observación RUNNING'}): ${duration(d.elapsed_seconds)}\nTiempo verificado: ${duration(d.verified_seconds)} (${d.verified_seconds ?? 'Sin dato'} s) · Estado: ${d.status}\nInterrupciones vinculadas: ${d.observation_gaps.length} · Contexto previo no vinculado: ${(d.prior_observation_context || []).length} (${priorContext(d)}) · Evidencia: ${d.evidence.map(e => e.integrity).join(', ') || 'Sin dato'}\nAdvertencias: ${d.warnings.join(', ') || 'ninguna'}`; }
                 catch (_) { document.getElementById('engineDetail').textContent = 'Detalle no disponible'; }
             }));
@@ -51,7 +61,8 @@
                 const d = await get('/api/j1939/engine/sessions/' + encodeURIComponent(page.sessions[0].session_id));
                 document.getElementById('engineLastSession').textContent = `Inicio: ${d.started_at_utc ? date(d.started_at_utc) : 'Arranque no confirmado'} · Primera observación: ${date(d.observed_from_utc)} · Parada: ${date(d.ended_at_utc)} · RPM primera observación RUNNING / máxima registrada / final: ${d.initial_rpm ?? 'Sin dato'} / ${d.rpm_max ?? 'Sin dato'} / ${d.final_rpm ?? 'Sin dato'} · Refrigerante inicial / final: ${hours(d.coolant_observations?.first) ?? 'Sin dato'} / ${hours(d.coolant_observations?.last) ?? 'Sin dato'} °C · Horómetro observado previo / posterior: ${hourObservation(d.hourmeter_observations?.prior)} / ${hourObservation(d.hourmeter_observations?.posterior)} · incremento: ${increment(d)} · Tiempo transcurrido (${d.elapsed_reference === 'confirmed_start' ? 'START confirmado' : 'primera observación RUNNING'}): ${duration(d.elapsed_seconds)} · Tiempo verificado: ${duration(d.verified_seconds)} (${d.verified_seconds ?? 'Sin dato'} s) · Estado: ${d.status} · Interrupciones vinculadas: ${d.observation_gaps.length} · Contexto previo no vinculado: ${(d.prior_observation_context || []).length} (${priorContext(d)}) · Evidencia: ${(d.evidence || []).map(e => e.integrity).join(', ') || 'Sin dato'} · Advertencias: ${d.warnings.join(', ') || 'ninguna'}`;
             }
-        } catch (_) { latest.textContent = 'Historial o telemetría no disponible'; }
+        } catch (_) { rendered.delete(latest); latest.textContent = 'Historial o telemetría no disponible'; }
+        finally { busy = false; }
     }
     document.getElementById('engineMore').addEventListener('click', () => { offset += 20; load(); });
     load(); setInterval(load, 30000);

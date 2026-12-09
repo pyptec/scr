@@ -138,6 +138,24 @@ class IntegrationTests(unittest.TestCase):
         self.assertGreater(rows[0][1], 0)
         self.assertTrue(list((self.root / "raw").glob("*.partial")))
 
+    def test_closed_session_persists_utc_duration_quality_and_source_without_raw(self):
+        self.settings['auto_evidence_enabled'] = False
+        self.make(); self.confirm(0); self.confirm(1800); self.confirm(0)
+        with closing(sqlite3.connect(self.store.path)) as c:
+            c.row_factory = sqlite3.Row
+            session = c.execute('SELECT * FROM j1939_engine_sessions').fetchone()
+            events = c.execute("SELECT * FROM j1939_engine_events WHERE event_type IN ('START','STOP') ORDER BY timestamp_utc").fetchall()
+        self.assertEqual([event['event_type'] for event in events], ['START', 'STOP'])
+        self.assertEqual(session['status'], 'CERRADA')
+        self.assertEqual(session['quality'], 'CONFIRMED')
+        self.assertEqual(session['started_at_utc'], events[0]['timestamp_utc'])
+        self.assertEqual(session['ended_at_utc'], events[1]['timestamp_utc'])
+        self.assertTrue(session['started_at_utc'].endswith('Z'))
+        self.assertTrue(session['ended_at_utc'].endswith('Z'))
+        self.assertGreater(session['duration_seconds'], 0)
+        self.assertEqual([(e['source_address'], e['pgn'], e['spn']) for e in events], [(234, 0xF004, 190)] * 2)
+        self.assertFalse((self.root / 'raw').exists())
+
     def test_silence_poll_recovery_no_false_stop(self):
         self.make(); self.confirm(0); self.confirm(1800)
         self.clock.advance(6); self.integration.recorder.poll(); self.drain()
