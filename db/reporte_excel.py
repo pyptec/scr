@@ -1149,4 +1149,19 @@ def crear_reporte_solar_consolidado(filas, max_filas=1_048_576):
         output.seek(0)
         return output
     finally:
+        # openpyxl write_only stores sheet XML in delete=False temp files.
+        # Close generators before removing only writers owned by this workbook.
+        for sheet in wb.worksheets:
+            writer = getattr(sheet, '_writer', None)
+            if writer is None:
+                continue
+            try:
+                sheet.close()
+            except Exception:
+                pass
+            try:
+                if Path(writer.out).exists():
+                    writer.cleanup()
+            except (OSError, ValueError):
+                pass
         wb.close()

@@ -135,11 +135,26 @@
         } catch (error) { if (id===requestId) reset(error.message); }
     });
     ['fechaInicioReporte','fechaFinReporte'].forEach(id=>$(id).addEventListener('input',()=>{requestId++; range=null; rangoSolarConsultado=null; reset('Fechas editadas: pulse Consultar.');}));
-    for (const [id,format] of [['solarCsv','csv'],['solarExcel','xlsx']]) $(id).addEventListener('click',()=>{
-        if (range && (!window.solarEconomico || window.solarEconomico.valid())) {
-            const extra=window.solarEconomico ? window.solarEconomico.exportQuery() : "";
-            window.location.href=`/api/solar/exportar?inicio=${range.inicio}&fin=${range.fin}&formato=${format}${extra}`;
-        }
-    });
+    window.descargarSolar = async (format, economic=true) => {
+        if (!range || (window.solarEconomico && !window.solarEconomico.valid())) return;
+        const status = $('exportacionEstado') || $('solarEstado');
+        status.textContent = 'Generando exportación…';
+        try {
+            const extra = economic && window.solarEconomico ? window.solarEconomico.exportQuery() : '';
+            const response = await fetch(`/api/solar/exportar?inicio=${range.inicio}&fin=${range.fin}&formato=${format}${extra}`);
+            if (!response.ok) {
+                const data = await response.json().catch(() => ({}));
+                throw new Error(data.error || 'No se pudo generar la exportación.');
+            }
+            const blob = await response.blob();
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a'); link.href = url;
+            link.download = `solar_${range.inicio}_${range.fin}.${format}`;
+            document.body.append(link); link.click(); link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            status.textContent = 'Exportación lista.';
+        } catch (error) { status.textContent = error.message || 'No se pudo generar la exportación.'; }
+    };
+    for (const [id,format] of [['solarCsv','csv'],['solarExcel','xlsx']]) $(id).addEventListener('click',()=>window.descargarSolar(format));
     const now=Date.now(); $('fechaInicioReporte').value=localInput(now-3600000); $('fechaFinReporte').value=localInput(now);
 })();

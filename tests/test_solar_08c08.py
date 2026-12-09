@@ -42,8 +42,8 @@ class BatchTests(unittest.TestCase):
             return c
         with patch.object(module,'get_conn',side_effect=conn):
             response=module.app.test_client().get('/api/solar/exportar?inicio=1&fin=100&formato=csv',buffered=False)
-            self.assertEqual(response.status_code,200); self.assertTrue(response.is_streamed)
-            first=next(iter(response.response)); self.assertTrue(first)
+            self.assertEqual(response.status_code,404)
+            self.assertIn('No hay lecturas', response.get_json()['error'])
             response.close()
         self.assertEqual(module.app.test_client().get('/api/solar/exportar?inicio=100&fin=1').status_code,400)
     def test_consultas_concurrentes_sobre_misma_base(self):

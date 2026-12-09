@@ -1059,6 +1059,10 @@ function exportarUltimosCSV() {
 ========================= */
 
 async function actualizarTodo() {
+    if (document.querySelector('.solar-panel')) {
+        await cargarEstadoGateway();
+        return;
+    }
     await cargarDashboard();
     await cargarEstadoGateway();
     await cargarUltimosValores();
@@ -1318,8 +1322,10 @@ async function cargarEstadoGateway() {
 ========================= */
 
 inicializarFechasReporte();
-cargarSelectorVariables();
-cargarVariablesReporte();
+if (!document.querySelector('.solar-panel')) {
+    cargarSelectorVariables();
+    cargarVariablesReporte();
+}
 actualizarTodo();
 
 setInterval(actualizarTodo, 30000);

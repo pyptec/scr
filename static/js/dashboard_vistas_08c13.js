@@ -81,7 +81,7 @@
     panes[3].append(qualityTitle, quality, coverage);
     const reportsTitle = document.createElement('div'); reportsTitle.innerHTML = '<span class="vista-eyebrow">DATOS Y DESCARGAS</span><h2>Reportes y exportaciones</h2><p>Las descargas solares usan el último período consultado y la tarifa seleccionada.</p>';
     const exportsPanel = document.createElement('div');
-    exportsPanel.innerHTML = '<h3>Exportaciones del período</h3><p>La exportación económica incluye la tarifa de referencia y los importes estimados.</p><div class="solar-filter"><button type="button" id="descargarEnergiaCsv" disabled>CSV energético</button><button type="button" id="descargarEnergiaExcel" disabled>Excel energético</button><button type="button" id="descargarEconomicoCsv" disabled>CSV económico</button><button type="button" id="descargarEconomicoExcel" disabled>Excel económico</button></div>';
+    exportsPanel.innerHTML = '<h3>Exportaciones del período</h3><p>CSV y Excel: máximo 1 día. Una exportación a la vez. Valoración de referencia, no contractual.</p><p id="exportacionEstado" role="status"></p><div class="solar-filter"><button type="button" id="descargarEnergiaCsv" disabled>CSV energético</button><button type="button" id="descargarEnergiaExcel" disabled>Excel energético</button><button type="button" id="descargarEconomicoCsv" disabled>CSV económico</button><button type="button" id="descargarEconomicoExcel" disabled>Excel económico</button></div>';
     panes[4].append(reportsTitle, exportsPanel);
     const exportButtons = ['descargarEnergiaCsv','descargarEnergiaExcel','descargarEconomicoCsv','descargarEconomicoExcel'];
     function syncExports() { exportButtons.forEach(id => { $(id).disabled = $('solarCsv').disabled; }); }
@@ -89,7 +89,7 @@
     for (const [id, format] of [['descargarEnergiaCsv','csv'],['descargarEnergiaExcel','xlsx']]) {
         $(id).addEventListener('click', () => {
             if (typeof rangoSolarConsultado !== 'undefined' && rangoSolarConsultado && !$('solarCsv').disabled) {
-                window.location.href = `/api/solar/exportar?inicio=${rangoSolarConsultado.inicio}&fin=${rangoSolarConsultado.fin}&formato=${format}`;
+                window.descargarSolar(format, false);
             }
         });
     }
@@ -100,7 +100,8 @@
     // Mantener el gráfico genérico para el selector de reportes, fuera del detalle solar.
     const legacyCards = container.querySelector('.cards');
     if (legacyCards) legacyCards.hidden = true;
-    move('.panel-graficas', panes[4]); move('.chart-box.mt', panes[4]);
+    // Los controles históricos no describen las dos ramas solares.
+    container.querySelectorAll('.panel-graficas, .chart-box.mt, :scope > .panel-reportes, :scope > .tabla-box.mt').forEach(node => { node.hidden = true; });
     move('.estado-gateway-box', panes[3]);
     const groupTitle = document.createElement('div');
     groupTitle.innerHTML = '<span class="vista-eyebrow">MONITOREO J1939</span><h2>Grupos electrógenos</h2>';
@@ -166,7 +167,7 @@
     const maintenance = document.createElement('section');
     maintenance.id = 'maintenanceHistory';
     panes[5].append(maintenance);
-    move(':scope > .panel-reportes', panes[4]); move(':scope > .tabla-box.mt', panes[4]);
+
     let economicChart = null;
     function sync() {
         document.querySelectorAll('[data-copy]').forEach(node => { const source = $(node.dataset.copy); if (source) node.textContent = source.textContent || 'Sin datos'; });

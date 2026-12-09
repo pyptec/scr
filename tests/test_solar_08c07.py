@@ -68,7 +68,7 @@ class ExportAuditTests(unittest.TestCase):
         module=importlib.util.module_from_spec(spec)
         with patch.dict(sys.modules,{'util':types.ModuleType('util'),'dotenv':types.SimpleNamespace(load_dotenv=Mock())}),patch('db.samee100_db.init_db'):
             spec.loader.exec_module(module)
-        end=2104*600
+        end=86400  # Limite inicial XLSX 08E.
         with conn_fixture() as c: expected=resumen(c,0,end,end,limitar_energia=False)
         downloads=[]
         for fmt in ('csv','xlsx'):

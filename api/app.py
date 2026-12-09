@@ -20,6 +20,8 @@ import json
 import re
 import urllib.error
 import urllib.request
+import threading
+import functools
 
 _project_env = Path(__file__).resolve().parent.parent / ".env"
 load_dotenv(_project_env)
@@ -1477,14 +1479,66 @@ def api_solar_agrupaciones():
         conn.close()
 
 
+# Gunicorn: un worker configurado; el cerrojo no coordina procesos distintos.
+_solar_export_lock = threading.Lock()
+
+def _exportacion_exclusiva(func):
+    @functools.wraps(func)
+    def wrapped(*args, **kwargs):
+        if not _solar_export_lock.acquire(blocking=False):
+            return jsonify({'error': 'Ya hay una exportación en curso; inténtelo nuevamente.'}), 429
+        try:
+            return func(*args, **kwargs)
+        except SolarConfigurationError as exc:
+            return jsonify({'error': str(exc)}), 503
+        except (MemoryError, OSError):
+            app.logger.exception('Recursos insuficientes durante exportación solar')
+            return jsonify({'error': 'Recursos insuficientes para generar la exportación.'}), 503
+        except Exception:
+            app.logger.exception('Error de exportación solar')
+            return jsonify({'error': 'No se pudo generar la exportación.'}), 500
+        finally:
+            _solar_export_lock.release()
+    return wrapped
+
+# Upper bound on raw rows before building Python time-series objects.  The
+# same read transaction is used for the preflight and the actual export.
+_SOLAR_EXPORT_MAX_SAMPLES = 30000
+
+def _solar_export_preflight(conn, branches, inicio, fin, now):
+    from db.solar_consolidado import _max_gap
+    count = 0
+    inside = False
+    for device, branch in branches.items():
+        for unit in set(branch[k] for k in ('power', 'energy', 'positive_energy') if k in branch):
+            is_energy = unit in (branch.get('energy'), branch.get('positive_energy'))
+            start = max(0, inicio - _max_gap()) if is_energy else inicio
+            end = min(now, fin + _max_gap()) if is_energy else fin - 1
+            remaining = _SOLAR_EXPORT_MAX_SAMPLES - count
+            rows = conn.execute("""SELECT md.timestamp_utc FROM mediciones_detalle md
+                JOIN dispositivos d ON d.device_id = CAST(md.device_id AS INTEGER)
+                WHERE TRIM(md.device_id) = ? AND d.gateway_id = ?
+                  AND (md.gateway_id IS NULL OR md.gateway_id = ?)
+                  AND (md.source_type = 'device' OR md.source_type IS NULL)
+                  AND md.unit_id = ? AND md.timestamp_utc NOT GLOB '*[^0-9]*'
+                  AND md.timestamp_utc <> '' AND CAST(md.timestamp_utc AS INTEGER) BETWEEN ? AND ?
+                LIMIT ?""", (str(device), branch['gateway'], branch['gateway'], unit, start, end, remaining + 1))
+            for (timestamp,) in rows:
+                count += 1
+                inside = inside or inicio <= int(timestamp) < fin
+            if count > _SOLAR_EXPORT_MAX_SAMPLES:
+                return -1, inside
+    return count, inside
+
 @app.route("/api/solar/exportar")
+@_exportacion_exclusiva
 def api_solar_exportar():
     """CSV/Excel solar con intervalo, calidad y cobertura explícitos."""
     import csv
     from io import StringIO
     from db.solar_consolidado import resumen
     from db.reporte_excel import crear_reporte_solar_consolidado
-    from db.solar_economico import tarifa, importe
+    from db.solar_economico import tarifa, valoracion_generacion, importe
     inicio = request.args.get('inicio', type=int)
     fin = request.args.get('fin', type=int)
     formato = request.args.get('formato', 'csv')
@@ -1492,6 +1546,15 @@ def api_solar_exportar():
     if (inicio is None or fin is None or inicio < 0 or fin <= inicio or fin > now
             or fin - inicio > 366 * 86400 or formato not in ('csv', 'xlsx')):
         return jsonify({'error': 'Rango o formato inválido'}), 400
+    # Ajustables solo hacia abajo hasta verificar capacidad en el dispositivo.
+    maximo = 1  # 08E.1: no habilitar rangos extensos antes de validar recursos.
+    nombre_limite = 'SAMEE_SOLAR_CSV_MAX_DAYS' if formato == 'csv' else 'SAMEE_SOLAR_XLSX_MAX_DAYS'
+    try:
+        maximo = min(maximo, max(1, int(os.getenv(nombre_limite, str(maximo)))))
+    except ValueError:
+        return jsonify({'error': 'Configuración de límite de exportación inválida.'}), 503
+    if fin - inicio > maximo * 86400:
+        return jsonify({'error': f'El límite inicial para {formato.upper()} es {maximo} día(s).'}), 400
     economic = request.args.get('economico', '0')
     if economic not in ('0', '1'):
         return jsonify({'error': 'Modalidad económica inválida'}), 400
@@ -1501,14 +1564,28 @@ def api_solar_exportar():
         return jsonify({'error': str(exc)}), 400
     conn = get_conn()
     try:
-        data = resumen(conn, inicio, fin, now, limitar_energia=False, branches=_solar_branches())
+        branches = _solar_branches()
+        if not conn.in_transaction:
+            conn.execute('BEGIN')
+        count, inside = _solar_export_preflight(conn, branches, inicio, fin, now)
+        if count < 0:
+            return jsonify({'error': 'Demasiadas lecturas para exportar; reduzca el intervalo.'}), 413
+        if count == 0:
+            return jsonify({'error': 'No hay lecturas para el periodo solicitado.'}), 404
+        data = resumen(conn, inicio, fin, now, limitar_energia=False, branches=branches)
+        if not inside and not any(item.get('generacion_periodo', {}).get('kwh') is not None or item['exportacion_periodo'].get('kwh') is not None for item in data['dispositivos'].values()):
+            return jsonify({'error': 'No hay lecturas para el periodo solicitado.'}), 404
     finally:
         conn.close()
+    solar_generation = any('contador_positivo_kwh' in item for item in data['dispositivos'].values())
+    valuation = valoracion_generacion(data, rate, source) if economic == '1' and solar_generation else None
     columnas = ['inicio_utc', 'fin_utc', 'zona_horaria', 'timestamp_utc', 'device_id',
                 'variable', 'valor', 'unidad', 'calidad', 'metodo', 'cobertura_completa',
                 'serie_energia_reducida', 'control_salto']
     if economic == '1':
         columnas += ['tarifa_cop_kwh', 'moneda', 'valor_cop', 'naturaleza', 'fuente_tarifa']
+        if solar_generation:
+            columnas += ['valoracion_provisional', 'estado_valoracion']
     if any('contador_positivo_kwh' in item for item in data['dispositivos'].values()):
         columnas += ['gateway_id', 'cobertura_inicio_utc', 'cobertura_fin_utc']
     def filas():
@@ -1518,11 +1595,21 @@ def api_solar_exportar():
             control = item['exportacion_periodo']['control_salto'] if item else 'ver_por_dispositivo'
             result = [inicio, fin, 'America/Bogota', timestamp, device, variable, valor, unidad,
                       calidad, metodo, cobertura, data['exportacion_serie_limitada'], control]
-            if economic == '1':
-                is_generation = variable.startswith('generacion_')
-                economic_value = importe(valor, rate) if unidad == 'kWh' and (not is_generation or calidad in ('valido', 'estimado', 'completo')) else None
-                nature = 'referencia_generacion' if is_generation else ('estimacion_exportacion_fuera_de_rango' if unidad == 'kWh' and valor is not None and economic_value is None else 'estimacion_exportacion')
-                result += [str(rate), 'COP', economic_value, nature, source]
+            if economic == '1' and not solar_generation:
+                value = importe(valor, rate) if unidad == 'kWh' else None
+                nature = 'estimacion_exportacion_fuera_de_rango' if unidad == 'kWh' and valor is not None and value is None else 'estimacion_exportacion'
+                result += [str(rate), 'COP', value, nature, source]
+            elif economic == '1':
+                # Solo importes del contrato económico, sobre cobertura común.
+                entry = None
+                if variable == 'generacion_comun_periodo' and device != 'total':
+                    entry = valuation['dispositivos'].get(device)
+                elif variable == 'generacion_periodo' and device == 'total':
+                    entry = valuation['total']
+                result += [str(rate), 'COP', entry['valor_cop'] if entry else None,
+                           'referencia_generacion' if entry else None, source,
+                           entry.get('provisional') if entry else None,
+                           entry['estado'] if entry else None]
             if any('contador_positivo_kwh' in item for item in data['dispositivos'].values()):
                 result += [data['gateway_id'], coverage.get('inicio_utc') if coverage else None, coverage.get('fin_utc') if coverage else None]
             return result
@@ -1534,6 +1621,9 @@ def api_solar_exportar():
             if 'contador_positivo_kwh' in item:
                 generation = item['generacion_periodo']
                 yield fila(None, device, 'generacion_periodo', generation['kwh'], 'kWh', generation['quality'], generation['metodo'], generation['cobertura']['completa'], generation['cobertura'])
+                common = data.get('generacion_comun_por_rama', {}).get(device)
+                if common:
+                    yield fila(None, device, 'generacion_comun_periodo', common.get('kwh'), 'kWh', common.get('quality'), common.get('metodo'), None, data['generacion_total_kwh'].get('cobertura'))
                 yield fila(item['contador_positivo_timestamp_utc'], device, 'contador_positivo', item['contador_positivo_kwh'], 'kWh', generation['quality'])
                 yield fila(item['contador_timestamp_utc'], device, 'contador_inverso', item['contador_inverso_kwh'], 'kWh', energy['quality'])
             for point in item['potencia_serie_kw']:
@@ -1562,19 +1652,23 @@ def api_solar_exportar():
         output = crear_reporte_solar_consolidado(filas())
         return send_file(output, as_attachment=True, download_name=f'solar_{inicio}_{fin}.xlsx',
                          mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    # Los datos de la consulta ya están cerrados; una desconexión cancela solo el generador.
-    from flask import Response
-    def csv_stream():
-        yield '\ufeff'
-        text = StringIO(newline='')
-        writer = csv.writer(text)
-        for row in filas():
-            text.seek(0)
-            text.truncate(0)
-            writer.writerow(row)
-            yield text.getvalue()
-    return Response(csv_stream(), mimetype='text/csv',
-                    headers={'Content-Disposition': f'attachment; filename="solar_{inicio}_{fin}.csv"'})
+    # Materializar con límite antes de enviar para no entregar archivos parciales.
+    from io import BytesIO
+    output = BytesIO()
+    output.write(b'\xef\xbb\xbf')
+    text = StringIO(newline='')
+    writer = csv.writer(text)
+    for row in filas():
+        text.seek(0)
+        text.truncate(0)
+        writer.writerow(row)
+        encoded = text.getvalue().encode('utf-8')
+        if output.tell() + len(encoded) > 32 * 1024 * 1024:
+            return jsonify({'error': 'Exportación demasiado grande; reduzca el intervalo.'}), 413
+        output.write(encoded)
+    output.seek(0)
+    return send_file(output, as_attachment=True, download_name=f'solar_{inicio}_{fin}.csv', mimetype='text/csv')
+
 
 
 if __name__ == "__main__":
