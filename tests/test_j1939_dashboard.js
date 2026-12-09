@@ -61,6 +61,32 @@ test('timestamps futuros, sin zona o malformados no son muestras válidas', () =
         assert.equal(view(m).rpm, null);
     }
 });
+test('desfase de 180 s muestra valor con advertencia sin declarar vigencia', async () => {
+    const h = browserHarness(); await flush();
+    const future = new Date(now + 180000).toISOString();
+    h.context.j1939RenderKpis([signal({value: 0, timestampUtc: future}),
+        signal({key: 'coolant_temperature', pgn: 'FEEE', unit: '°C', value: 54, timestampUtc: future}),
+        signal({key: 'dc_voltage_field_1', pgn: 'FEF7', unit: 'V', value: 25.85, timestampUtc: future}),
+        signal({key: 'engine_total_hours', pgn: 'FEE5', unit: 'h', value: 355.55, timestampUtc: future})], false);
+    const rpm = h.element('j1939Signals').children[0];
+    assert.equal(rpm.children[1].textContent, '0 rpm');
+    assert.match(rpm.children[2].textContent, /Relojes desfasados/);
+    assert.match(rpm.children[2].textContent, /-180 s/);
+    assert.deepEqual(h.element('j1939Signals').children.map(c => c.children[1].textContent), ['0 rpm', '54 °C', '25.85 V', '355.55 h']);
+    assert.ok(h.element('j1939Signals').children.every(c => c.children[2].textContent.includes('Relojes desfasados')));
+    const m = new D.RpmMonitor(); m.observe([signal({value: 0, timestampUtc: future})], now);
+    assert.equal(view(m).rpm, null);
+    assert.match(view(m).quality, /desfasados/);
+    m.observe([signal({value: 0})], now);
+    assert.equal(view(m).rpm, 0);
+});
+test('desfases y presentación UTC son explícitos', () => {
+    assert.equal(D.signedAgeSeconds(new Date(now - 180000).toISOString(), now), 180);
+    assert.equal(D.signedAgeSeconds(new Date(now + 500).toISOString(), now), -0.5);
+    assert.equal(D.signedAgeSeconds('2026-11-14T12:00:00-05:00', now), null);
+    const colombia = new Intl.DateTimeFormat('en-GB', {timeZone:'America/Bogota', hour:'2-digit', hour12:false}).format(new Date('2026-12-09T23:40:00Z'));
+    assert.equal(colombia, '18');
+});
 test('respuesta fuera de orden no retrocede la evidencia', () => {
     const m = new D.RpmMonitor(); m.observe([signal()], now);
     m.observe([signal({value: 0, timestampUtc: new Date(now - 1000).toISOString()})], now);

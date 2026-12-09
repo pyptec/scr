@@ -1359,12 +1359,13 @@ function j1939RenderKpis(signals, unavailable) {
         if (String(signal.pgn).toUpperCase() !== expectedPgn || signal.unit !== spec[2]
             || !/^[0-9a-f]{2}$/i.test(signal.sourceAddress || '')
             || (signal.key === 'engine_speed' && j1939SelectedSource && signal.sourceAddress.toUpperCase() !== j1939SelectedSource)) continue;
-        const age = J1939Diagnostics.ageSeconds(signal.timestampUtc, now);
+        const age = J1939Diagnostics.signedAgeSeconds(signal.timestampUtc, now);
         const old = j1939Kpis.get(signal.key);
         if (!J1939Diagnostics.validNumber(signal) || (signal.key === 'engine_speed' && (signal.value < 0 || signal.value > 3000))) {
             j1939KpiInvalid.add(signal.key); continue;
         }
-        if (age !== null && (!old || Date.parse(signal.timestampUtc) >= Date.parse(old.timestampUtc))) {
+        if (age !== null && (!old || Date.parse(signal.timestampUtc) >= Date.parse(old.timestampUtc)
+            || (J1939Diagnostics.signedAgeSeconds(old.timestampUtc, now) < -2 && age >= 0))) {
             j1939Kpis.set(signal.key, signal);
             j1939KpiInvalid.delete(signal.key);
         }
@@ -1385,12 +1386,13 @@ function j1939RenderKpis(signals, unavailable) {
     for (const [key, , unit, stale] of j1939KpiSpecs) {
         const card = container.querySelector(`[data-signal-key="${key}"]`);
         const signal = j1939Kpis.get(key);
-        const age = signal ? J1939Diagnostics.ageSeconds(signal.timestampUtc, now) : null;
-        const recent = !unavailable && !j1939KpiInvalid.has(key) && age !== null && age <= stale
+        const age = signal ? J1939Diagnostics.signedAgeSeconds(signal.timestampUtc, now) : null;
+        const recent = !unavailable && !j1939KpiInvalid.has(key) && age !== null && age >= 0 && age <= stale
             && (key !== 'engine_speed' || !j1939SelectedSource || signal.sourceAddress.toUpperCase() === j1939SelectedSource);
         const value = signal ? `${key === 'dc_voltage_field_1' || key === 'engine_total_hours' ? signal.value.toFixed(2) : signal.value} ${unit}` : 'SIN DATOS';
         const local = signal ? new Intl.DateTimeFormat('es-CO', {timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'medium'}).format(new Date(signal.timestampUtc)) : '';
-        const quality = signal ? `${recent ? 'Actual' : 'Desactualizado'} · ${Math.floor(age ?? 0)} s · ${local} · SA ${signal.sourceAddress}${key === 'dc_voltage_field_1' ? ' · identificación pendiente' : ''}` : 'Sin lectura válida';
+        const state = age !== null && age < 0 ? (age >= -2 ? 'Diferencia de reloj pequeña; vigencia no verificable' : 'Relojes desfasados; vigencia no verificable') : recent ? 'Actual' : 'Desactualizado';
+        const quality = signal ? `${state} · ${age === null ? 'edad desconocida' : `${Math.floor(age)} s`} · ${local} Colombia · SA ${signal.sourceAddress}${key === 'dc_voltage_field_1' ? ' · identificación pendiente' : ''}` : 'Sin lectura válida';
         if (card.children[1].textContent !== value) card.children[1].textContent = value;
         if (card.children[2].textContent !== quality) card.children[2].textContent = quality;
     }
@@ -1425,7 +1427,7 @@ function j1939RenderDiagnostics() {
     const view = j1939Monitor.view(j1939SelectedSource, now, staleSeconds, j1939Unavailable);
     const text = (id, value) => { document.getElementById(id).textContent = value; };
     text('j1939RpmValue', view.rpm === null ? 'Sin dato válido reciente' : `${view.rpm} rpm`);
-    text('j1939RpmTimestamp', view.timestampUtc ?? '--');
+    text('j1939RpmTimestamp', J1939Diagnostics.signedAgeSeconds(view.timestampUtc, now) === null ? '--' : new Intl.DateTimeFormat('es-CO', {timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'medium'}).format(new Date(view.timestampUtc)) + ' Colombia');
     text('j1939RpmPgnSpn', `PGN ${view.pgn} / SPN ${view.spn}`);
     text('j1939RpmAge', view.lastValidAge === null ? 'Sin muestra válida observada' : `${view.lastValidAge.toFixed(1)} s`);
     text('j1939RpmQuality', view.quality);
@@ -1450,7 +1452,8 @@ async function actualizarJ1939() {
         j1939LastStatus = status;
         document.getElementById('j1939FrameCount').textContent = status.framesReceived ?? 0;
         const frames = framesData.frames || [], last = frames[frames.length - 1];
-        document.getElementById('j1939LastFrame').textContent = status.lastFrameAt || last?.timestampUtc || '--';
+        const lastStamp = status.lastFrameAt || last?.timestampUtc;
+        document.getElementById('j1939LastFrame').textContent = J1939Diagnostics.signedAgeSeconds(lastStamp, Date.now()) === null ? '--' : new Intl.DateTimeFormat('es-CO', {timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'medium'}).format(new Date(lastStamp)) + ' Colombia';
         document.getElementById('j1939LastPgn').textContent = last?.pgn || '--';
         document.getElementById('j1939LastSa').textContent = last?.sourceAddress || '--';
         const signals = Array.isArray(signalsData.signals) ? signalsData.signals : [];

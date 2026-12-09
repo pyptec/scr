@@ -5,11 +5,15 @@
     else root.J1939Diagnostics = api;
 }(typeof globalThis !== 'undefined' ? globalThis : this, function () {
     'use strict';
-    function ageSeconds(stamp, nowMs) {
-        if (typeof stamp !== 'string' || !/(Z|[+-]\d{2}:\d{2})$/.test(stamp)) return null;
+    function signedAgeSeconds(stamp, nowMs) {
+        if (typeof stamp !== 'string' || !/(Z|\+00:00)$/.test(stamp)) return null;
         const stampMs = Date.parse(stamp);
-        return Number.isFinite(stampMs) && Number.isFinite(nowMs) && stampMs <= nowMs
+        return Number.isFinite(stampMs) && Number.isFinite(nowMs)
             ? (nowMs - stampMs) / 1000 : null;
+    }
+    function ageSeconds(stamp, nowMs) {
+        const age = signedAgeSeconds(stamp, nowMs);
+        return age !== null && age >= 0 ? age : null;
     }
     function validNumber(signal) {
         return signal?.quality === 'GOOD' && typeof signal.value === 'number' && Number.isFinite(signal.value);
@@ -25,9 +29,10 @@
                 if (s?.key !== 'engine_speed' || String(s.pgn).toUpperCase() !== 'F004'
                     || s.unit !== 'rpm' || !source) continue;
                 const entry = this.sources.get(source);
-                const stamp = ageSeconds(s.timestampUtc, nowMs) === null ? null : s.timestampUtc;
+                const stamp = signedAgeSeconds(s.timestampUtc, nowMs) === null ? null : s.timestampUtc;
                 // No retroceder la evidencia del origen por una respuesta atrasada.
-                if (entry && stamp && Date.parse(stamp) < Date.parse(entry.signal.timestampUtc)) continue;
+                if (entry && stamp && Date.parse(stamp) < Date.parse(entry.signal.timestampUtc)
+                    && !(signedAgeSeconds(entry.signal.timestampUtc, nowMs) < -2 && signedAgeSeconds(stamp, nowMs) >= 0)) continue;
                 const good = validNumber(s) && s.value >= 0 && s.value <= 3000 && stamp !== null;
                 this.sources.set(source, {
                     signal: {...s, sourceAddress: source},
@@ -38,27 +43,28 @@
         view(source, nowMs, staleSeconds, unavailable = false) {
             const entry = this.sources.get(source);
             const s = entry?.signal;
-            const sampleAge = ageSeconds(s?.timestampUtc, nowMs);
+            const sampleAge = signedAgeSeconds(s?.timestampUtc, nowMs);
             const lastValidAge = ageSeconds(entry?.lastValidAt, nowMs);
             const good = validNumber(s) && s.value >= 0 && s.value <= 3000 && sampleAge !== null;
-            const recent = good && sampleAge <= staleSeconds;
+            const recent = good && sampleAge >= 0 && sampleAge <= staleSeconds;
+            const future = good && sampleAge < 0;
             return {
                 source: source ?? '--', pgn: 'F004', spn: 190,
                 rpm: !unavailable && recent ? s.value : null,
                 timestampUtc: s?.timestampUtc ?? null,
                 lastValidAge,
                 quality: unavailable ? 'API no disponible' : !s ? 'Sin dato validado'
-                    : !good ? 'Dato inválido / no disponible' : !recent ? 'Muestra caducada' : 'GOOD (según decoder)',
+                    : !good ? 'Dato inválido / no disponible' : future ? 'Relojes desfasados: vigencia no verificable' : !recent ? 'Muestra caducada' : 'GOOD (según decoder)',
                 communication: unavailable ? 'API no disponible' : !s ? 'Sin muestra RPM'
-                    : recent ? 'RPM reciente' : 'Sin RPM válida reciente',
+                    : future ? 'Relojes desfasados' : recent ? 'RPM reciente' : 'Sin RPM válida reciente',
             };
         }
     }
     function busState(status, nowMs, staleSeconds) {
-        const age = ageSeconds(status?.lastFrameAt, nowMs);
+        const age = signedAgeSeconds(status?.lastFrameAt, nowMs);
         if (status?.connected !== true) return 'Transporte desconectado';
         if (age === null) return 'Sin recepción verificable';
-        return age <= staleSeconds ? 'RX reciente' : 'Sin RX reciente';
+        return age < 0 ? 'Relojes desfasados' : age <= staleSeconds ? 'RX reciente' : 'Sin RX reciente';
     }
-    return {ageSeconds, validNumber, RpmMonitor, busState};
+    return {ageSeconds, signedAgeSeconds, validNumber, RpmMonitor, busState};
 }));
