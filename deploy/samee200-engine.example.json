@@ -1,0 +1,21 @@
+{
+  "notice": "CANDIDATO: revisar identidad, SA, umbrales, reloj, DB y permisos antes de activar; no certificado.",
+  "gateway_id": "samee200-alkosto",
+  "detector": {
+    "equipment_id": "samee200-alkosto-grupo-01",
+    "source_address": 234,
+    "rpm_start": 600,
+    "rpm_stop": 100,
+    "rpm_max": 3000,
+    "start_samples": 3,
+    "stop_samples": 3,
+    "start_seconds": 2,
+    "stop_seconds": 2,
+    "timeout_seconds": 5,
+    "max_sample_gap_seconds": 2,
+    "max_sample_age_seconds": 1
+  },
+  "database": "/var/lib/samee200-j1939/engine.sqlite",
+  "signal_sources": {"engine_speed": 234},
+  "recorder": {"queue_size": 256, "flush_seconds": 5, "retry_seconds": 0.25, "hourmeter_validated": false}
+}

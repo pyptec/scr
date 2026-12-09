@@ -1339,6 +1339,62 @@ const j1939Monitor = new J1939Diagnostics.RpmMonitor();
 let j1939SelectedSource = null;
 let j1939LastStatus = null;
 let j1939Unavailable = true;
+const j1939Kpis = new Map();
+const j1939KpiInvalid = new Set();
+const j1939KpiSpecs = [
+    ['engine_speed', 'RPM del motor', 'rpm', 15],
+    ['coolant_temperature', 'Temperatura del refrigerante', '°C', 60],
+    ['dc_voltage_field_1', 'Voltaje DC (provisional)', 'V', 60],
+    ['engine_total_hours', 'Horas del motor', 'h', 120]
+];
+
+function j1939RenderKpis(signals, unavailable) {
+    const container = document.getElementById('j1939Signals');
+    if (!container) return;
+    const now = Date.now();
+    for (const signal of signals) {
+        const spec = j1939KpiSpecs.find(item => item[0] === signal.key);
+        if (!spec) continue;
+        const expectedPgn = {engine_speed: 'F004', coolant_temperature: 'FEEE', dc_voltage_field_1: 'FEF7', engine_total_hours: 'FEE5'}[signal.key];
+        if (String(signal.pgn).toUpperCase() !== expectedPgn || signal.unit !== spec[2]
+            || !/^[0-9a-f]{2}$/i.test(signal.sourceAddress || '')
+            || (signal.key === 'engine_speed' && j1939SelectedSource && signal.sourceAddress.toUpperCase() !== j1939SelectedSource)) continue;
+        const age = J1939Diagnostics.ageSeconds(signal.timestampUtc, now);
+        const old = j1939Kpis.get(signal.key);
+        if (!J1939Diagnostics.validNumber(signal) || (signal.key === 'engine_speed' && (signal.value < 0 || signal.value > 3000))) {
+            j1939KpiInvalid.add(signal.key); continue;
+        }
+        if (age !== null && (!old || Date.parse(signal.timestampUtc) >= Date.parse(old.timestampUtc))) {
+            j1939Kpis.set(signal.key, signal);
+            j1939KpiInvalid.delete(signal.key);
+        }
+    }
+    if (!container.dataset.kpisReady) {
+        container.replaceChildren();
+        for (const [key, label] of j1939KpiSpecs) {
+            const card = document.createElement('article');
+            card.className = 'j1939-signal';
+            card.dataset.signalKey = key;
+            const title = document.createElement('span'); title.textContent = label;
+            const value = document.createElement('strong');
+            const quality = document.createElement('small');
+            card.append(title, value, quality); container.append(card);
+        }
+        container.dataset.kpisReady = 'true';
+    }
+    for (const [key, , unit, stale] of j1939KpiSpecs) {
+        const card = container.querySelector(`[data-signal-key="${key}"]`);
+        const signal = j1939Kpis.get(key);
+        const age = signal ? J1939Diagnostics.ageSeconds(signal.timestampUtc, now) : null;
+        const recent = !unavailable && !j1939KpiInvalid.has(key) && age !== null && age <= stale
+            && (key !== 'engine_speed' || !j1939SelectedSource || signal.sourceAddress.toUpperCase() === j1939SelectedSource);
+        const value = signal ? `${key === 'dc_voltage_field_1' || key === 'engine_total_hours' ? signal.value.toFixed(2) : signal.value} ${unit}` : 'SIN DATOS';
+        const local = signal ? new Intl.DateTimeFormat('es-CO', {timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'medium'}).format(new Date(signal.timestampUtc)) : '';
+        const quality = signal ? `${recent ? 'Actual' : 'Desactualizado'} · ${Math.floor(age ?? 0)} s · ${local} · SA ${signal.sourceAddress}${key === 'dc_voltage_field_1' ? ' · identificación pendiente' : ''}` : 'Sin lectura válida';
+        if (card.children[1].textContent !== value) card.children[1].textContent = value;
+        if (card.children[2].textContent !== quality) card.children[2].textContent = quality;
+    }
+}
 
 function j1939Esc(value) {
     return String(value ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
@@ -1399,11 +1455,7 @@ async function actualizarJ1939() {
         document.getElementById('j1939LastSa').textContent = last?.sourceAddress || '--';
         const signals = Array.isArray(signalsData.signals) ? signalsData.signals : [];
         j1939Monitor.observe(signals, Date.now());
-        document.getElementById('j1939Signals').innerHTML = signals.length ? signals.map(s => `
-            <article class="j1939-signal">
-                <span>${j1939Esc(s.name)}</span><strong>${J1939Diagnostics.validNumber(s) ? j1939Esc(s.value) + ' ' + j1939Esc(s.unit) : 'Sin dato válido'}</strong>
-                <small>${j1939Esc(s.quality)} · ${j1939Esc(s.confidence)} · SA ${j1939Esc(s.sourceAddress)} · PGN ${j1939Esc(s.pgn)} · ${j1939Esc(s.timestampUtc)}</small>
-            </article>`).join('') : '<div class="j1939-empty">NO_DATA</div>';
+        j1939RenderKpis(signals, false);
         document.getElementById('j1939CaptureStatus').textContent = capture.captureActive
             ? `CAPTURANDO · ${capture.capturedFrames} frames · ${capture.droppedCaptureFrames} descartados · ${capture.captureElapsedSeconds}s`
             : `Captura inactiva${capture.captureLimitReason ? ` · ${capture.captureLimitReason}` : ''}`;
@@ -1417,7 +1469,7 @@ async function actualizarJ1939() {
             if (j1939Timer) { clearInterval(j1939Timer); j1939Timer = null; }
         } else {
             section.hidden = false;
-            document.getElementById('j1939Signals').textContent = 'Datos no actualizados: API no disponible';
+            j1939RenderKpis([], true);
             document.getElementById('j1939CaptureStatus').textContent = 'Estado de captura no actualizado';
         }
     } finally {

@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -15,6 +16,19 @@ NORMAL = GOOD.replace("(LISTEN-ONLY) restart-ms 0", "restart-ms 100")
 
 
 class CanSetupTests(unittest.TestCase):
+    def test_both_units_use_same_explicit_mode_and_repository_helper(self):
+        root = Path(__file__).resolve().parents[1]
+        for name in ("samee200-can0.service", "samee200-j1939.service"):
+            unit = (root / "deploy" / name).read_text(encoding="utf-8")
+            self.assertIn("Environment=SAMEE200_CAN_MODE=listen-only", unit)
+            self.assertIn("EnvironmentFile=-/etc/samee200-j1939/can.env", unit)
+            self.assertIn("/home/pi/SAMEE200-PANELES/scr/deploy/samee200-can0.py", unit)
+            self.assertIn("--mode ${SAMEE200_CAN_MODE}", unit)
+            self.assertNotIn("/usr/local/libexec/samee200-can0.py", unit)
+        candidate = json.loads((root / "deploy/samee200-engine.example.json").read_text(encoding="utf-8"))
+        self.assertEqual(candidate["signal_sources"], {"engine_speed": 234})
+        self.assertTrue(candidate["database"].startswith("/var/lib/samee200-j1939/"))
+
     def test_check_config_modes_states_are_read_only(self):
         linux_stopped = "3: can0: <NOARP,ECHO> mtu 16 state DOWN\n    can <LISTEN-ONLY> state STOPPED restart-ms 0\n      bitrate 250000 sample-point 0.875\n"
         with patch.object(can, "run", return_value=linux_stopped) as run:

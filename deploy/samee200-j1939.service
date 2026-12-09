@@ -8,8 +8,10 @@ Type=simple
 User=pi
 WorkingDirectory=/home/pi/SAMEE200-PANELES/scr
 EnvironmentFile=/etc/samee200-j1939/receiver.env
+Environment=SAMEE200_CAN_MODE=listen-only
+EnvironmentFile=-/etc/samee200-j1939/can.env
 ExecStartPre=/usr/bin/test -d /sys/class/net/can0
-ExecStartPre=/usr/bin/python3 /usr/local/libexec/samee200-can0.py --check
+ExecStartPre=/usr/bin/python3 /home/pi/SAMEE200-PANELES/scr/deploy/samee200-can0.py --check --mode ${SAMEE200_CAN_MODE}
 ExecStart=/home/pi/medidorsamee200paneles/bin/python /home/pi/SAMEE200-PANELES/scr/services/j1939_can_service.py
 Restart=on-failure
 RestartSec=5

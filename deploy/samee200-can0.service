@@ -1,10 +1,12 @@
 [Unit]
-Description=SAMEE200 passive CAN0 configuration
+Description=SAMEE200 CAN0 configuration (explicit mode)
 Before=samee200-j1939.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 /usr/local/libexec/samee200-can0.py
+Environment=SAMEE200_CAN_MODE=listen-only
+EnvironmentFile=-/etc/samee200-j1939/can.env
+ExecStart=/usr/bin/python3 /home/pi/SAMEE200-PANELES/scr/deploy/samee200-can0.py --mode ${SAMEE200_CAN_MODE}
 RemainAfterExit=yes
 
 [Install]

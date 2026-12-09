@@ -81,8 +81,12 @@ test('bus abierto sin tráfico reciente no muestra ONLINE', () => {
 function browserHarness({fail = false, hidden = false, delayed = false} = {}) {
     const nodes = new Map(); const intervals = new Map(); const timeouts = new Map();
     const calls = []; const listeners = new Map(); let seq = 0; let failing = fail;
+    const node = () => ({dataset: {}, children: [], textContent: '', className: '',
+        append(...items) { this.children.push(...items); },
+        replaceChildren(...items) { this.children = items; },
+        querySelector(selector) { const match = selector.match(/data-signal-key="([^"]+)"/); return this.children.find(c => c.dataset.signalKey === match?.[1]); }});
     const element = id => {
-        if (!nodes.has(id)) nodes.set(id, {hidden: true, dataset: {staleSeconds: '15'},
+        if (!nodes.has(id)) nodes.set(id, {...node(), hidden: true, dataset: {staleSeconds: '15'},
             textContent: '', innerHTML: '', value: id === 'j1939CaptureDuration' ? '300' : 'nota',
             addEventListener: (event, fn) => listeners.set(`${id}:${event}`, fn)});
         return nodes.get(id);
@@ -92,7 +96,7 @@ function browserHarness({fail = false, hidden = false, delayed = false} = {}) {
     const context = {
         J1939Diagnostics: D, AbortController,
         Date: class extends Date { static now() { return now; } },
-        document: {hidden, getElementById: element, addEventListener: (name, fn) => listeners.set(name, fn)},
+        document: {hidden, getElementById: element, createElement: node, addEventListener: (name, fn) => listeners.set(name, fn)},
         setInterval: (fn, ms) => { const id = ++seq; intervals.set(id, {fn, ms}); return id; },
         clearInterval: id => intervals.delete(id),
         setTimeout: (fn, ms) => { const id = ++seq; timeouts.set(id, {fn, ms}); return id; },
@@ -121,14 +125,32 @@ test('DOM conserva tarjetas, diagnóstico RPM y descarga/captura', async () => {
     const h = browserHarness(); await flush();
     assert.equal(h.element('j1939RpmValue').textContent, '1800 rpm');
     assert.equal(h.element('j1939RpmPgnSpn').textContent, 'PGN F004 / SPN 190');
-    assert.ok(h.element('j1939Signals').innerHTML.includes('1800 rpm'));
-    assert.ok(h.element('j1939Signals').innerHTML.includes('SA EA'));
+    const rpmCard = h.element('j1939Signals').children[0];
+    assert.equal(rpmCard.children[1].textContent, '1800 rpm');
+    assert.ok(rpmCard.children[2].textContent.includes('SA EA'));
+    await h.context.actualizarJ1939();
+    assert.equal(h.element('j1939Signals').children[0], rpmCard);
     assert.equal(h.element('j1939BusState').textContent, 'RX reciente');
     assert.ok(h.element('j1939CaptureFiles').innerHTML.includes('/api/j1939/captures/j1939_capture_20261114_120000Z/download'));
     await h.context.j1939CaptureAction('marker', {note: 'marca'});
     const post = h.calls.find(c => c.options.method === 'POST');
     assert.equal(post.url, '/api/j1939/capture/marker');
     assert.equal(JSON.parse(post.options.body).note, 'marca');
+});
+test('cuatro KPI mantienen nodos y conservan última lectura como desactualizada', async () => {
+    const h = browserHarness(); await flush();
+    const samples = [signal({value: 0}),
+        signal({key: 'coolant_temperature', pgn: 'FEEE', unit: '°C', value: 53}),
+        signal({key: 'dc_voltage_field_1', pgn: 'FEF7', unit: 'V', value: 25.85}),
+        signal({key: 'engine_total_hours', pgn: 'FEE5', unit: 'h', value: 355.55})];
+    h.context.j1939RenderKpis(samples, false);
+    const cards = [...h.element('j1939Signals').children];
+    assert.deepEqual(cards.map(card => card.children[1].textContent), ['0 rpm', '53 °C', '25.85 V', '355.55 h']);
+    h.context.j1939RenderKpis([], true);
+    assert.equal(h.element('j1939Signals').children[0], cards[0]);
+    assert.equal(cards[0].children[1].textContent, '0 rpm');
+    assert.match(cards[0].children[2].textContent, /Desactualizado/);
+    assert.match(cards[2].children[2].textContent, /identificación pendiente/);
 });
 test('primer fallo HTTP mantiene reintento y no muestra RPM antigua', async () => {
     const h = browserHarness({fail: true}); await flush();
@@ -185,6 +207,7 @@ test('DOM rechaza número con calidad INVALID en tarjetas y diagnóstico', async
         ? Promise.resolve({ok: true, json: async () => ({signals: [signal({quality: 'INVALID'})]})})
         : originalFetch(url, options);
     await h.context.actualizarJ1939();
-    assert.ok(!h.element('j1939Signals').innerHTML.includes('1800'));
+    assert.equal(h.element('j1939Signals').children[0].children[1].textContent, '1800 rpm');
+    assert.match(h.element('j1939Signals').children[0].children[2].textContent, /Desactualizado/);
     assert.equal(h.element('j1939RpmValue').textContent, 'Sin dato válido reciente');
 });
