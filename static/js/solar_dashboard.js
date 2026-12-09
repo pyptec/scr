@@ -152,7 +152,7 @@
             const blob = await response.blob();
             const url = URL.createObjectURL(blob);
             const link = document.createElement('a'); link.href = url;
-            link.download = `solar_${range.inicio}_${range.fin}.${format}`;
+            link.download = `solar_${economic ? 'economico' : 'energetico'}_${range.inicio}_${range.fin}.${format}`;
             document.body.append(link); link.click(); link.remove();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
             status.textContent = 'Exportación lista.';

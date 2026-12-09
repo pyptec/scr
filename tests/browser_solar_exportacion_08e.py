@@ -96,12 +96,18 @@ with tempfile.TemporaryDirectory(prefix='samee_08d_browser_') as temp:
                         assert 'EPExp' in page.locator('#vista-reportes').inner_text()
                         assert 'Mediciones en verificaci' in page.locator('#vista-reportes').inner_text()
                         assert page.locator('#reporteInversa').inner_text() != ''
-                        for button, ext in (('descargarEconomicoCsv','csv'), ('descargarEconomicoExcel','xlsx')):
+                        from urllib.parse import parse_qs, urlparse
+                        downloads = {}
+                        for button, ext, economic in (('descargarEnergiaCsv','csv',False), ('descargarEnergiaExcel','xlsx',False), ('descargarEconomicoCsv','csv',True), ('descargarEconomicoExcel','xlsx',True)):
                             with page.expect_download() as downloaded, page.expect_response(lambda r: '/api/solar/exportar?' in r.url) as received:
                                 page.locator('#'+button).click()
                             result = downloaded.value
+                            assert result.suggested_filename.startswith('solar_'+('economico' if economic else 'energetico')+'_')
                             assert result.suggested_filename.endswith('.'+ext)
                             response = received.value
+                            params = parse_qs(urlparse(response.url).query)
+                            assert params.get('formato') == [ext]
+                            assert params.get('economico') == (['1'] if economic else None)
                             assert response.status == 200
                             assert ('text/csv' if ext == 'csv' else 'spreadsheetml') in response.headers['content-type']
                             payload = Path(result.path()).read_bytes()
@@ -112,7 +118,21 @@ with tempfile.TemporaryDirectory(prefix='samee_08d_browser_') as temp:
                                 book=load_workbook(io.BytesIO(payload),read_only=True,data_only=True)
                                 rows=list(book.active.values); book.close()
                             assert 'generacion_periodo' in [row[5] for row in rows[1:]]
-                            assert 'valor_cop' in rows[0]
+                            assert len(rows[0]) == (23 if economic else 16)
+                            assert ('valor_cop' in rows[0]) == economic
+                            downloads[economic,ext] = rows
+                        for economic in (False,True):
+                            csv_rows, excel_rows = downloads[economic,'csv'], downloads[economic,'xlsx']
+                            assert len(csv_rows) == len(excel_rows)
+                            for csv_row, excel_row in zip(csv_rows,excel_rows):
+                                assert len(csv_row) == len(csv_rows[0])
+                                assert len(excel_row) <= len(excel_rows[0])
+                                excel_row = list(excel_row) + [None] * (len(excel_rows[0]) - len(excel_row))
+                                for left,right in zip(csv_row,excel_row):
+                                    if right is None: assert left == ''
+                                    elif isinstance(right,bool): assert left == str(right)
+                                    elif isinstance(right,(int,float)): assert __import__('math').isclose(float(left),float(right),rel_tol=1e-14,abs_tol=1e-9)
+                                    else: assert left == str(right)
                         # Real empty interval, using the synthetic SQLite fixture.
                         page.locator('#fechaInicioReporte').fill('2026-12-05T13:45')
                         page.locator('#fechaFinReporte').fill('2026-12-05T14:26')

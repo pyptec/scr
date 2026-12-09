@@ -32,18 +32,26 @@ class ExportLimits08E(unittest.TestCase):
                         conn.execute('INSERT INTO mediciones_detalle(timestamp_utc,valor,device_id,gateway_id,source_type,unit_id) VALUES(?,?,?,?,?,?)', (str(start+n*600),value,str(d),17,'device',unit))
             return conn
         with patch.object(module, 'get_conn', side_effect=fixture), patch.object(module, '_solar_branches', return_value=branches):
-            url = f'inicio={start}&fin={end}&tarifa_cop_kwh=1000'
+            url = f'inicio={start}&fin={end}&tarifa_cop_kwh=863.61'
             data = self.client.get('/api/solar/consolidado?'+url).get_json()
             self.assertAlmostEqual(data['generacion_total_kwh']['valor'],407)
             self.assertAlmostEqual(data['exportacion_total_kwh']['valor'],0)
-            for fmt in ('csv','xlsx'):
-                response = self.client.get('/api/solar/exportar?'+url+'&economico=1&formato='+fmt)
+            self.assertEqual(data['economico_generacion']['total']['valor_cop'],351489.27)
+            results = {}
+            for economic in (0, 1):
+              for fmt in ('csv','xlsx'):
+                response = self.client.get('/api/solar/exportar?'+url+'&economico='+str(economic)+'&formato='+fmt)
                 self.assertEqual(response.status_code,200)
                 if fmt == 'csv':
                     rows = list(csv.reader(io.StringIO(response.data.decode('utf-8-sig'))))
                 else:
                     book=load_workbook(io.BytesIO(response.data),read_only=True,data_only=True)
                     rows=list(book.active.values); book.close()
+                self.assertEqual(len(rows[0]), 23 if economic else 16)
+                self.assertEqual('valor_cop' in rows[0], bool(economic))
+                results[economic,fmt] = rows
+                if not economic:
+                    continue
                 records=[dict(zip(rows[0],r)) for r in rows[1:]]
                 total=next(r for r in records if str(r['device_id'])=='total' and r['variable']=='generacion_periodo')
                 self.assertAlmostEqual(float(total['valor']),407)
@@ -52,6 +60,28 @@ class ExportLimits08E(unittest.TestCase):
                     branch=next(r for r in records if str(r['device_id'])==dev and r['variable']=='generacion_comun_periodo')
                     self.assertAlmostEqual(float(branch['valor']),value)
                     self.assertEqual(float(branch['valor_cop']),data['economico_generacion']['dispositivos'][dev]['valor_cop'])
+            for economic in (0,1):
+                csv_rows, xlsx_rows = results[economic,'csv'], results[economic,'xlsx']
+                self.assertEqual(len(csv_rows),len(xlsx_rows))
+                for csv_row, xlsx_row in zip(csv_rows,xlsx_rows):
+                    self.assertEqual(len(csv_row),len(csv_rows[0]))
+                    self.assertLessEqual(len(xlsx_row),len(xlsx_rows[0]))
+                    xlsx_row = list(xlsx_row) + [None] * (len(xlsx_rows[0]) - len(xlsx_row))
+                    for csv_value, xlsx_value in zip(csv_row,xlsx_row):
+                        if xlsx_value is None: self.assertEqual(csv_value,'')
+                        elif isinstance(xlsx_value,bool): self.assertEqual(csv_value,str(xlsx_value))
+                        elif isinstance(xlsx_value,(int,float)):
+                            import math
+                            self.assertTrue(math.isclose(float(csv_value),float(xlsx_value),rel_tol=1e-14,abs_tol=1e-9))
+                        else: self.assertEqual(csv_value,str(xlsx_value))
+
+            with patch('db.reporte_excel.crear_reporte_solar_consolidado', side_effect=RuntimeError('synthetic generator failure')):
+                failure=self.client.get('/api/solar/exportar?'+url+'&formato=xlsx')
+            self.assertEqual(failure.status_code,500)
+            self.assertTrue(failure.is_json)
+            self.assertNotIn('attachment',failure.headers.get('Content-Disposition',''))
+            self.assertTrue(_solar_export_lock.acquire(blocking=False))
+            _solar_export_lock.release()
 
     def test_preflight_rejects_excess_before_consolidation(self):
         import sqlite3

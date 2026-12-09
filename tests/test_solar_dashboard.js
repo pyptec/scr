@@ -23,7 +23,7 @@ test('rango Colombia, estado común, datos nulos y exportación solar', async ()
     assert.equal(charts.length,2);
     await window.descargarSolar('csv');
     assert.equal(requests.at(-1),'/api/solar/exportar?inicio=1735707600&fin=1735711200&formato=csv');
-    assert.equal(downloads[0], 'solar_1735707600_1735711200.csv');
+    assert.equal(downloads[0], 'solar_economico_1735707600_1735711200.csv');
     exportError='Exportacion ocupada';
     await window.descargarSolar('xlsx');
     assert.equal(elements.solarEstado.textContent,exportError);
