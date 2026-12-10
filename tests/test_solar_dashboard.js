@@ -21,6 +21,14 @@ test('rango Colombia, estado común, datos nulos y exportación solar', async ()
     assert.equal(elements.solarP30.textContent,'Sin lectura vigente');
     assert.match(elements.solarParticipation.textContent,/no disponible/);
     assert.equal(charts.length,2);
+    assert.equal(charts[1].options.scales.x.display,false);
+    assert.equal(charts[1].options.plugins.title.display,true);
+    assert.doesNotMatch(elements.solarEQ30.textContent,/1969/);
+    assert.doesNotMatch(charts[1].options.scales.x.ticks.callback(null),/1969/);
+    for (const invalid of [null, undefined, '', NaN, Infinity, 0]) {
+        assert.equal(charts[1].options.scales.x.ticks.callback(invalid),'Sin fecha');
+    }
+    assert.equal(charts[1].options.scales.x.ticks.callback(1735707600).includes('2025'),true);
     await window.descargarSolar('csv');
     assert.equal(requests.at(-1),'/api/solar/exportar?inicio=1735707600&fin=1735711200&formato=csv');
     assert.equal(downloads[0], 'solar_economico_1735707600_1735711200.csv');

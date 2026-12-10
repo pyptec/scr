@@ -70,7 +70,7 @@ class Generacion08D(unittest.TestCase):
         self.assertAlmostEqual(total['valor'], 5.987, places=3)
         self.assertEqual(data['generacion_serie_kwh'][-1]['total_kwh'], total['valor'])
         self.assertAlmostEqual(sum(data['participacion_generacion_porcentaje'].values()), 100, places=1)
-        self.assertIsNone(valoracion_generacion(data,Decimal('863.61'),'test')['total']['valor_cop'])
+        self.assertEqual(valoracion_generacion(data,Decimal('863.61'),'test')['total']['valor_cop'], 5170.43)
         c.execute('DELETE FROM mediciones_detalle WHERE device_id=?', ('61',))
         missing = resumen(c,1000,2203,2203,branches=branches)
         self.assertIsNone(missing['generacion_total_kwh']['valor'])

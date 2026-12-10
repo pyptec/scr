@@ -77,31 +77,32 @@ def _energy(samples, conflict, start, end):
     """
     result = {'kwh': None, 'quality': 'insuficiente', 'muestras': len(samples),
               'cobertura': {'inicio_utc': start, 'fin_utc': end, 'completa': False},
-              'metodo': None, 'control_salto': 'configurado' if _max_delta() is not None else 'no_configurado'}
+              'motivo': 'frontera_no_verificable', 'metodo': None, 'control_salto': 'configurado' if _max_delta() is not None else 'no_configurado'}
     if conflict:
-        result['quality'] = 'duplicado_conflictivo_o_invalido'
+        result['quality'] = result['motivo'] = 'duplicado_conflictivo_o_invalido'
         return result
     gap_limit = _max_gap()
     before = [i for i, item in enumerate(samples) if item[0] <= start]
     after = [i for i, item in enumerate(samples) if item[0] >= end]
     if not before or not after:
+        result['motivo'] = 'sin_contador' if not samples else 'frontera_no_verificable'
         return result
     left, right = before[-1], after[0]
     used = samples[left:right + 1]
     if len(used) < 2 or start - used[0][0] > gap_limit or used[-1][0] - end > gap_limit:
         return result
     if any(b[0] - a[0] > gap_limit for a, b in zip(used, used[1:])):
-        result['quality'] = 'laguna'
+        result['quality'] = result['motivo'] = 'laguna'
         return result
     if any(value < 0 for _, value in used):
-        result['quality'] = 'contador_invalido'
+        result['quality'] = result['motivo'] = 'contador_invalido'
         return result
     if any(b[1] < a[1] for a, b in zip(used, used[1:])):
-        result['quality'] = 'contador_decreciente'
+        result['quality'] = result['motivo'] = 'contador_decreciente'
         return result
     limit = _max_delta()
     if limit is not None and any(b[1] - a[1] > limit for a, b in zip(used, used[1:])):
-        result['quality'] = 'salto_anomalo'
+        result['quality'] = result['motivo'] = 'salto_anomalo'
         return result
     def at(t):
         for ts, value in used:
@@ -114,7 +115,7 @@ def _energy(samples, conflict, start, end):
     first, estimated_first = at(start)
     last, estimated_last = at(end)
     estimated = estimated_first or estimated_last
-    result.update(kwh=round(last-first, 3), quality='estimado' if estimated else 'valido',
+    result.update(motivo=None, kwh=round(last-first, 3), quality='estimado' if estimated else 'valido',
                   metodo='interpolacion_lineal' if estimated else 'observado',
                   cobertura={'inicio_utc': start, 'fin_utc': end, 'completa': True,
                              'primera_muestra_utc': used[0][0], 'ultima_muestra_utc': used[-1][0]})
@@ -155,7 +156,7 @@ def resumen(conn, start, end, now, limitar_energia=True, branches=None, _generat
     skew_limit = _power_skew()
     energy_samples = {}
     for device in DEVICES:
-        power, power_bad = _samples(conn, device, branches[device]["power"], start, end - 1, branches[device]["gateway"])
+        power, power_bad = _samples(conn, device, branches[device]["power"], start, min(now, end - 1), branches[device]["gateway"])
         energy, energy_bad = _samples(conn, device, branches[device]["energy"], max(0, start - _max_gap()), min(now, end + _max_gap()), branches[device]["gateway"])
         energy_samples[str(device)] = energy
         observed = [sample for sample in energy if sample[0] < end]
@@ -299,7 +300,7 @@ def resumen(conn, start, end, now, limitar_energia=True, branches=None, _generat
             common = resumen(conn, common_start, common_end, now, limitar_energia, positive, _generation=True)
         common_periods = {str(d): common['dispositivos'][str(d)]['exportacion_periodo'] for d in DEVICES} if common else {}
         valid_common = bool(common) and all(p['kwh'] is not None for p in common_periods.values())
-        total_generation = dict(common['exportacion_total_kwh']) if valid_common else {'valor': None, 'quality': 'cobertura_desalineada' if all(p['kwh'] is not None for p in periods) else 'insuficiente'}
+        total_generation = dict(common['exportacion_total_kwh']) if valid_common else {'valor': None, 'quality': 'cobertura_desalineada' if all(p['kwh'] is not None for p in periods) else 'insuficiente', 'motivo': 'cobertura_desalineada' if all(p['kwh'] is not None for p in periods) else ', '.join(str(d) + ':' + (p.get('motivo') or p['quality']) for d, p in zip(DEVICES, periods) if p['kwh'] is None)}
         qualities = [p['quality'] for p in common_periods.values()]
         reliable = valid_common and all(q in ('valido', 'estimado') for q in qualities)
         provisional = valid_common and all(q in ('valido', 'estimado', 'discontinuidad_metrologica_incierta') for q in qualities) and not reliable
@@ -307,7 +308,7 @@ def resumen(conn, start, end, now, limitar_energia=True, branches=None, _generat
             total_generation['quality'] = 'parcial' if reliable else 'discontinuidad_metrologica_incierta'
         if valid_common:
             total_generation['cobertura'] = {'inicio_utc': common_start, 'fin_utc': common_end, 'completa': common_start == start and common_end == end}
-        result.update(generacion_total_kwh=total_generation, generacion_serie_kwh=common['exportacion_serie_kwh'] if valid_common else [],
+        result.update(generacion_total_kwh=total_generation, generacion_serie_kwh=common['exportacion_serie_kwh'] if valid_common else [dict(p, total_kwh=None, quality='sin_cobertura_comun') for p in gen['exportacion_serie_kwh']],
                       generacion_comun_por_rama=common_periods,
                       participacion_generacion_porcentaje=common['participacion_porcentaje'] if reliable or provisional else {str(d): None for d in DEVICES},
                       participacion_generacion_quality=('provisional_discontinuidad_metrologica' if provisional and all(v is not None for v in common['participacion_porcentaje'].values()) else common['participacion_quality'] if reliable else 'no_disponible'),

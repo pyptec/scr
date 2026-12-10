@@ -7,7 +7,8 @@
     let range = null;
     const fmt = value => value === null || value === undefined ? 'Sin datos' : Number(value).toLocaleString('es-CO', {maximumFractionDigits: 3});
     const quality = value => ({completo:'Completa',valido:'Válida',estimado:'Estimada',observada:'Observada',estimada:'Estimada',valido_provisional:'Lectura provisional',discontinuidad_metrologica_incierta:'Provisional: incertidumbre metrológica',provisional_discontinuidad_metrologica:'Provisional por incertidumbre metrológica',parcial:'Parcial',insuficiente:'Información insuficiente',sin_datos:'Sin datos',no_disponible:'No disponible',ausente_o_desactualizada:'Ausente o desactualizada',duplicado_conflictivo_o_invalido:'Lecturas conflictivas o inválidas',contador_decreciente:'Contador decreciente',contador_invalido:'Contador inválido',salto_anomalo:'Salto anómalo',laguna:'Laguna de datos',cobertura_desalineada:'Coberturas sin coincidencia',desalineado:'Lecturas desalineadas',sin_configuracion:'Sin configuración',no_configurado:'sin configurar',configurado:'configurado'})[value] || 'Estado no disponible';
-    const date = ts => new Date(ts * 1000).toLocaleString('es-CO', {timeZone:'America/Bogota', year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
+    const validTime = ts => typeof ts === 'number' && Number.isFinite(ts) && ts > 0 && Number.isFinite(new Date(ts * 1000).getTime());
+    const date = ts => validTime(ts) ? new Date(ts * 1000).toLocaleString('es-CO', {timeZone:'America/Bogota', year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}) : 'Sin fecha';
     const localInput = ms => {
         const parts = new Intl.DateTimeFormat('en-CA', {timeZone:'America/Bogota',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(ms));
         const p = Object.fromEntries(parts.map(x => [x.type, x.value]));
@@ -64,7 +65,8 @@
     }
     function line(canvas, datasets, label) {
         const start = performance.now();
-        charts[canvas] = new Chart($(canvas), {type:'line', data:{datasets}, options:{responsive:true,maintainAspectRatio:false,animation:false,parsing:false,spanGaps:false,scales:{x:{type:'linear',ticks:{callback:value=>date(value),maxTicksLimit:6}},y:{title:{display:true,text:label}}},plugins:{tooltip:{callbacks:{title:items=>items.length ? date(items[0].parsed.x) : ''}}}}});
+        const hasPoints = datasets.some(set => set.data.some(p => validTime(p.x) && typeof p.y === 'number' && Number.isFinite(p.y)));
+        charts[canvas] = new Chart($(canvas), {type:'line', data:{datasets}, options:{responsive:true,maintainAspectRatio:false,animation:false,parsing:false,spanGaps:false,scales:{x:{type:'linear',display:hasPoints,ticks:{callback:value=>date(value),maxTicksLimit:6}},y:{display:hasPoints,title:{display:true,text:label}}},plugins:{title:{display:!hasPoints,text:'Sin datos de energía o potencia para el intervalo'},tooltip:{callbacks:{title:items=>items.length ? date(items[0].parsed.x) : ''}}}}});
         return performance.now()-start;
     }
     const colors = ['#167eaa','#ee9b24','#133f61'];
@@ -78,7 +80,7 @@
             $(`solarP${slot}`).textContent = meter.potencia_kw == null ? 'Sin lectura vigente' : `${fmt(meter.potencia_kw)} kW`;
             $(`solarPQ${slot}`).textContent = `${quality(meter.potencia_quality)} · ${meter.potencia_timestamp_utc == null ? 'sin lectura' : date(meter.potencia_timestamp_utc)}`;
             $(`solarE${slot}`).textContent = `${fmt(energy.kwh)}${energy.kwh == null ? '' : ' kWh'}`;
-            $(`solarEQ${slot}`).textContent = `${quality(energy.quality)} · cobertura ${energy.cobertura.completa ? 'completa' : `${date(energy.cobertura.inicio_utc)} — ${date(energy.cobertura.fin_utc)} (parcial)`} · control de saltos ${quality(energy.control_salto)}`;
+            $(`solarEQ${slot}`).textContent = `${quality(energy.quality)} · cobertura ${energy.kwh == null ? 'no verificable: ' + quality(energy.quality) : energy.cobertura.completa ? 'completa' : `${date(energy.cobertura.inicio_utc)} — ${date(energy.cobertura.fin_utc)} (parcial)`} · control de saltos ${quality(energy.control_salto)}`;
             const historical = (meter.potencia_serie_kw || []).filter(p => p.valor != null).at(-1);
             const historicalNode = $(`detalleUltima${index+1}`);
             if (historicalNode) historicalNode.textContent = historical ? `${fmt(historical.valor)} kW · ${date(historical.timestamp_utc)}` : 'Sin datos';
@@ -102,7 +104,7 @@
         let duration=line('solarPower',power,'kW');
         if ($('solarPowerDetail')) duration+=line('solarPowerDetail',power,'kW');
         const energy=(data.generacion_serie_kwh || data.exportacion_serie_kwh);
-        const energySets=[...ids,'total'].map((id,i)=>({label:['ME337-1','ME337-2','Total'][i],data:reduce(energy.map(p=>({x:p.timestamp_utc,y:id==='total'?p.total_kwh:p.dispositivos_kwh[id]}))),borderColor:colors[i],pointRadius:0,borderWidth:2,spanGaps:false}));
+        const energySets=[...ids,'total'].map((id,i)=>({label:['ME337-1','ME337-2','Total'][i],data:reduce(energy.filter(p=>validTime(p.timestamp_utc)).sort((a,b)=>a.timestamp_utc-b.timestamp_utc).map(p=>({x:p.timestamp_utc,y:id==='total'?p.total_kwh:p.dispositivos_kwh[id]}))),borderColor:colors[i],pointRadius:0,borderWidth:2,spanGaps:false}));
         duration+=line('solarEnergy',energySets,'kWh');
         const shares=(data.participacion_generacion_porcentaje || data.participacion_porcentaje);
         const shareQuality = quality(data.participacion_generacion_quality || data.participacion_quality);
@@ -116,7 +118,7 @@
     $('solarFiltro').addEventListener('submit', async event => {
         event.preventDefault();
         const start=parseLocal($('fechaInicioReporte').value), end=parseLocal($('fechaFinReporte').value);
-        if (start === null || end === null || start >= end || end > Date.now()/1000 || end-start > 366*86400) { reset('Seleccione un rango válido de hasta 366 días, sin fechas futuras.'); return; }
+        if (start === null || end === null || start >= end || end-start > 366*86400) { reset('Seleccione un rango válido de hasta 366 días.'); return; }
         const id=++requestId; range=null; reset('Consultando…');
         try {
             if (window.solarEconomico && !window.solarEconomico.valid()) { $("solarEstado").textContent="Tarifa inválida."; return; }

@@ -14,9 +14,23 @@ test('generación provisional usa intervalo común y tarifa positiva',()=>{
     window.solarEconomico.setData(data);
     assert.equal(el.solarV29.textContent,'COP 53.543,82');
     assert.equal(el.solarVT.textContent,'COP 152.858,97');
-    el.solarTarifa.value='0'; el.solarTarifa.handlers.input(); assert.equal(el.solarVT.textContent,'Sin datos');
-    el.solarTarifa.value='-1'; el.solarTarifa.handlers.input(); assert.equal(el.solarVT.textContent,'Sin datos');
-    el.solarTarifa.value='863,61'; el.solarTarifa.handlers.input(); common['60'].quality='salto_anomalo'; window.solarEconomico.setData(data); assert.equal(el.solarVT.textContent,'Sin datos');
+    el.solarTarifa.value='0'; el.solarTarifa.handlers.input(); assert.match(el.solarVT.textContent,/^Sin datos/);
+    el.solarTarifa.value='-1'; el.solarTarifa.handlers.input(); assert.match(el.solarVT.textContent,/^Sin datos/);
+    el.solarTarifa.value='863,61'; el.solarTarifa.handlers.input(); common['60'].quality='salto_anomalo'; window.solarEconomico.setData(data); assert.match(el.solarVT.textContent,/^Sin datos/);
+});
+
+test('referencia parcial y fecha vacía sin epoch',()=>{
+    const ids=['solarTarifa','solarTarifaEstado','solarTarifaRestablecer','solarCsv','solarExcel','solarV29','solarV30','solarVT','solarEconomic'];
+    const el=Object.fromEntries(ids.map(id=>[id,{value:'',textContent:'',disabled:false,dataset:{},handlers:{},addEventListener(n,f){this.handlers[n]=f}}]));
+    el.solarTarifa.dataset.default='863.61'; const charts=[]; const window={};
+    const ctx={window,document:{getElementById:id=>el[id]},localStorage:{getItem:()=>null,setItem:()=>{}},Chart:function(e,c){this.destroy=()=>{};charts.push(c)},Intl,Date,BigInt,Number,String};
+    vm.createContext(ctx); vm.runInContext(fs.readFileSync('static/js/solar_economico.js','utf8'),ctx);
+    const common={'60':{kwh:8,quality:'valido'},'61':{kwh:8.292,quality:'estimado'}};
+    window.solarEconomico.setData({dispositivos:{'60':{generacion_periodo:common['60']},'61':{generacion_periodo:common['61']}},generacion_comun_por_rama:common,generacion_total_kwh:{valor:16.292,quality:'parcial'},generacion_serie_kwh:[{timestamp_utc:null,dispositivos_kwh:{'60':1,'61':2},total_kwh:3}]});
+    assert.equal(el.solarVT.textContent,'COP 14.069,93');
+    assert.equal(charts.at(-1).options.scales.x.display,false);
+    assert.equal(charts.at(-1).options.plugins.title.display,true);
+    assert.equal(charts.at(-1).data.datasets[0].data.length,0);
 });
 
 test('tarifa colombiana, cálculo, calidad, persistencia y restauración',()=>{

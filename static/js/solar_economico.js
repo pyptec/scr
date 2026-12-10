@@ -45,27 +45,34 @@
         const ids = data ? (data.ramas ? data.ramas.map(x => String(x.device_id)) : Object.keys(data.dispositivos)) : ['29','30'];
         const common = data && data.generacion_comun_por_rama || {};
         const provisional = !!(data && data.generacion_total_kwh && data.generacion_total_kwh.quality === 'discontinuidad_metrologica_incierta' && inputValid && rate !== null && Number(rate) > 0 && ids.every(id => common[id] && common[id].kwh != null && ['valido','estimado','discontinuidad_metrologica_incierta'].includes(common[id].quality)) && ids.some(id => common[id].quality === 'discontinuidad_metrologica_incierta'));
-        const generationAllowed = !data || !data.generacion_total_kwh || data.generacion_total_kwh.quality === 'completo' || provisional;
+        const safe = ['valido','estimado','parcial','discontinuidad_metrologica_incierta'];
+        const total = data && data.generacion_total_kwh;
+        const commonValid = ids.every(id => common[id] && safe.includes(common[id].quality) && Number.isFinite(common[id].kwh) && common[id].kwh >= 0);
+        const totalMatches = commonValid && total && Number.isFinite(total.valor) && total.valor >= 0 && Math.abs(ids.reduce((sum,id)=>sum+common[id].kwh,0)-total.valor) <= 0.002;
+        const generationAllowed = !total || (totalMatches && ((['completo','parcial'].includes(total.quality) && ids.every(id=>['valido','estimado'].includes(common[id].quality))) || provisional));
         for (const [id, meter] of [['solarV29',ids[0]],['solarV30',ids[1]],['solarVT','total']]) {
             const period = !data ? null : meter === 'total' ? (data.generacion_total_kwh || data.exportacion_total_kwh) : (common[meter] || data.dispositivos[meter].generacion_periodo || data.dispositivos[meter].exportacion_periodo);
-            const energy = !period || !generationAllowed || (data.generacion_total_kwh && meter !== 'total' && !['valido','estimado','discontinuidad_metrologica_incierta'].includes(period.quality)) ? null : (meter === 'total' ? period.valor : period.kwh);
-            document.getElementById(id).textContent = display(energy);
+            const selected = meter !== 'total' && total && !generationAllowed ? data.dispositivos[meter].generacion_periodo : period;
+            const energy = !selected || (meter === 'total' && !generationAllowed) || (total && meter !== 'total' && !safe.includes(selected.quality)) ? null : (meter === 'total' ? selected.valor : selected.kwh);
+            document.getElementById(id).textContent = energy == null && total ? 'Sin datos: ' + (selected && (selected.motivo || selected.quality) || total.motivo || total.quality || 'sin datos') : display(energy);
         }
         if (chart) { chart.destroy(); chart = null; }
         if (!data || rate === null) return;
+        const validTime = ts => typeof ts === 'number' && Number.isFinite(ts) && ts > 0 && Number.isFinite(new Date(ts*1000).getTime());
         const datasets = [...ids,'total'].map((meter,index) => ({
             label:['ME337-1','ME337-2','Total'][index],
-            data:(data.generacion_serie_kwh || data.exportacion_serie_kwh).map(point => {
-                const value = !generationAllowed ? null : (meter === 'total' ? point.total_kwh : point.dispositivos_kwh[meter]);
+            data:(data.generacion_serie_kwh || data.exportacion_serie_kwh).filter(point=>validTime(point.timestamp_utc)).sort((a,b)=>a.timestamp_utc-b.timestamp_utc).map(point => {
+                const value = meter === 'total' && !generationAllowed ? null : (meter === 'total' ? point.total_kwh : point.dispositivos_kwh[meter]);
                 const amount = cents(value);
                 return {x:point.timestamp_utc, y:typeof amount === 'bigint' ? Number(amount)/100 : null, quality:point.quality};
             }), borderColor:colors[index], pointRadius:0, borderWidth:2, spanGaps:false
         }));
+        const hasPoints = datasets.some(set=>set.data.some(p=>p.y !== null));
         chart = new Chart(document.getElementById('solarEconomic'), {
             type:'line', data:{datasets}, options:{
                 responsive:true, maintainAspectRatio:false, animation:false, parsing:false, spanGaps:false,
-                scales:{x:{type:'linear',ticks:{maxTicksLimit:6,callback:v=>new Date(v*1000).toLocaleString('es-CO',{timeZone:'America/Bogota'})}},y:{title:{display:true,text:'COP'}}},
-                plugins:{tooltip:{callbacks:{title:items=>items.length?new Date(items[0].parsed.x*1000).toLocaleString('es-CO',{timeZone:'America/Bogota'}):'',afterLabel:item=>`Calidad: ${item.raw.quality}`}}}
+                scales:{x:{type:'linear',display:hasPoints,ticks:{maxTicksLimit:6,callback:v=>new Date(v*1000).toLocaleString('es-CO',{timeZone:'America/Bogota'})}},y:{display:hasPoints,title:{display:true,text:'COP'}}},
+                plugins:{title:{display:!hasPoints,text:'Sin datos económicos para el intervalo'},tooltip:{callbacks:{title:items=>items.length?new Date(items[0].parsed.x*1000).toLocaleString('es-CO',{timeZone:'America/Bogota'}):'',afterLabel:item=>`Calidad: ${item.raw.quality}`}}}
             }
         });
     }

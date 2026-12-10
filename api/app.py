@@ -1441,8 +1441,8 @@ def api_solar_consolidado():
     inicio = request.args.get("inicio", type=int)
     fin = request.args.get("fin", type=int)
     now = int(time.time())
-    if inicio is None or fin is None or inicio < 0 or fin <= inicio or fin > now or fin - inicio > 366 * 86400:
-        return jsonify({"error": "Rango UTC inválido (máximo 366 días, sin futuro)"}), 400
+    if inicio is None or fin is None or inicio < 0 or fin <= inicio or fin > 253402300799 or fin - inicio > 366 * 86400:
+        return jsonify({"error": "Rango UTC inválido (máximo 366 días)"}), 400
     visual = request.args.get('visual', '0')
     limite = request.args.get('limite_visual', default=1800, type=int)
     if visual not in ('0','1') or limite is None or not 20 <= limite <= 20000:
@@ -1469,7 +1469,7 @@ def api_solar_agrupaciones():
     fin = request.args.get("fin", type=int)
     tipo = request.args.get("tipo", "dia")
     now = int(time.time())
-    if (inicio is None or fin is None or inicio < 0 or fin <= inicio or fin > now
+    if (inicio is None or fin is None or inicio < 0 or fin <= inicio or fin > 253402300799
             or fin - inicio > 366 * 86400 or tipo not in ("dia", "mes")):
         return jsonify({"error": "Rango o agrupación inválida"}), 400
     conn = get_conn()
@@ -1543,7 +1543,7 @@ def api_solar_exportar():
     fin = request.args.get('fin', type=int)
     formato = request.args.get('formato', 'csv')
     now = int(time.time())
-    if (inicio is None or fin is None or inicio < 0 or fin <= inicio or fin > now
+    if (inicio is None or fin is None or inicio < 0 or fin <= inicio or fin > 253402300799
             or fin - inicio > 366 * 86400 or formato not in ('csv', 'xlsx')):
         return jsonify({'error': 'Rango o formato inválido'}), 400
     # Ajustables solo hacia abajo hasta verificar capacidad en el dispositivo.
