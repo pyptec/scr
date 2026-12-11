@@ -223,6 +223,7 @@ def resumen(conn, start, end, now, limitar_energia=True, branches=None, _generat
     indices = {str(i): 0 for i in DEVICES}
     previous = {str(i): None for i in DEVICES}
     power_series = []
+    last_comparable_power = None
     for ts in timeline:
         for i in DEVICES:
             key = str(i)
@@ -238,6 +239,8 @@ def resumen(conn, start, end, now, limitar_energia=True, branches=None, _generat
                 point['quality'] = 'muestra_retenida'
             else:
                 point['quality'] = 'simultanea'
+            last_comparable_power = {'valor': point['valor'], 'timestamp_utc': ts,
+                                     'ramas': {str(i): dict(previous[str(i)]) for i in DEVICES}}
         power_series.append(point)
     comparable_power = [p['valor'] for p in power_series if p['valor'] is not None]
     power_stats = {'maximo_kw': max(comparable_power) if comparable_power else None,
@@ -296,6 +299,7 @@ def resumen(conn, start, end, now, limitar_energia=True, branches=None, _generat
             'escala_potencia': 'kW_segun_manual_pendiente_validacion_fisica',
             'politica': {'max_gap_s': _max_gap(), 'max_age_s': MAX_AGE, 'max_skew_s': skew_limit, 'max_delta_kwh': _max_delta()},
             'dispositivos': devices, 'potencia_total_kw': power_total, 'potencia_periodo': power_stats,
+            'ultima_potencia_comparable': last_comparable_power, 'potencia_referencia_utc': now,
             'exportacion_total_kwh': total, 'contador_exportacion_total_kwh': counter_total,
             'potencia_total_serie_kw': power_series, 'exportacion_serie_kwh': energy_series, 'exportacion_serie_limitada': energy_limited, 'participacion_porcentaje': shares,
             'participacion_quality': ('estimada' if any(devices[str(i)]['exportacion_periodo']['quality'] == 'estimado' for i in DEVICES) else 'observada') if all(v is not None for v in shares.values()) else 'no_disponible'}

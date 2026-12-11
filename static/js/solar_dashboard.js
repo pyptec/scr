@@ -5,6 +5,7 @@
     const charts = {};
     let requestId = 0;
     let range = null;
+    let powerSummaryCache = null;
     const fmt = value => value === null || value === undefined ? 'Sin datos' : Number(value).toLocaleString('es-CO', {maximumFractionDigits: 3});
     const quality = value => ({completo:'Ambas ramas disponibles',valido:'Datos registrados',estimado:'Frontera interpolada',observada:'Observada',estimada:'Con interpolación',valido_provisional:'Dato registrado; escala pendiente de validación',discontinuidad_metrologica_incierta:'Incertidumbre metrológica',provisional_discontinuidad_metrologica:'Incertidumbre metrológica',parcial:'Parcial',insuficiente:'Información insuficiente',sin_datos:'Sin datos',no_disponible:'No disponible',ausente_o_desactualizada:'Ausente o desactualizada',duplicado_conflictivo_o_invalido:'Lecturas conflictivas o inválidas',contador_decreciente:'Contador decreciente',contador_invalido:'Contador inválido',salto_anomalo:'Salto anómalo',laguna:'Laguna de datos',cobertura_desalineada:'Coberturas sin coincidencia',desalineado:'Lecturas desalineadas',sin_configuracion:'Sin configuración',no_configurado:'sin configurar',configurado:'configurado'})[value] || 'Estado no disponible';
     const validTime = ts => typeof ts === 'number' && Number.isFinite(ts) && ts > 0 && Number.isFinite(new Date(ts * 1000).getTime());
@@ -26,9 +27,12 @@
     }
     function reset(message) {
         window.solarDatosConsultados = null;
+        powerSummaryCache = null;
         clearCharts();
         if (window.solarEconomico) window.solarEconomico.clear();
         ['solarP29','solarP30','solarPT','solarE29','solarE30','solarET'].forEach(id => $(id).textContent = '--');
+        if ($('resumenPotenciaTotal')) $('resumenPotenciaTotal').textContent = 'Sin datos';
+        if ($('resumenPotenciaDetalle')) $('resumenPotenciaDetalle').textContent = message;
         ['solarPQ29','solarPQ30','solarPQT','solarEQ29','solarEQ30','solarEQT'].forEach(id => $(id).textContent = '');
         $('solarParticipation').textContent = 'Sin datos comparables.';
         if ($('reporteInversa')) $('reporteInversa').textContent = 'Sin datos';
@@ -37,6 +41,33 @@
         $('solarCsv').disabled = $('solarExcel').disabled = true;
     }
     window.limpiarConsultaSolar = () => { requestId++; range = null; reset('Seleccione un período y pulse Consultar.'); };
+    let powerRefreshBusy = false;
+    async function refreshSummaryPower() {
+        if (!range || document.hidden || !$('resumenPotenciaTotal')) return;
+        if (powerSummaryCache) {
+            const cached = powerSummaryCache;
+            const elapsed = Math.max(0, Math.floor((Date.now() - cached.savedAt)/1000));
+            resumenPotencia({...cached.data, potencia_referencia_utc:cached.data.potencia_referencia_utc + elapsed}, cached.ids, cached.meters, false);
+        }
+        if (powerRefreshBusy) return;
+        const snapshot = range, id = requestId, now = Math.floor(Date.now()/1000);
+        // Never extend the selected interval; bound background work to its last 40 minutes.
+        if (now - snapshot.fin > 1200 || snapshot.inicio > now) return;
+        const end = Math.min(snapshot.fin, now + 1);
+        const start = Math.max(snapshot.inicio, end - 2400);
+        if (start >= end) return;
+        powerRefreshBusy = true;
+        try {
+            const response = await fetch(`/api/solar/consolidado?inicio=${start}&fin=${end}&visual=1`);
+            if (!response.ok) return;
+            const data = await response.json();
+            if (id !== requestId || range !== snapshot || !data || !data.dispositivos || !data.potencia_total_kw) return;
+            const ids = Array.isArray(data.ramas) ? data.ramas.map(x => String(x.device_id)) : Object.keys(data.dispositivos);
+            resumenPotencia(data, ids, data.dispositivos);
+        } catch (_) { /* Se conserva el resultado explícitamente consultado. */ }
+        finally { powerRefreshBusy = false; }
+    }
+    setInterval(refreshSummaryPower, 30000);
     function seriesWithGaps(rows, maxGap, explicitGaps=false) {
         const out = [];
         rows.forEach((p, n) => {
@@ -71,6 +102,28 @@
         return performance.now()-start;
     }
     const colors = ['#167eaa','#ee9b24','#133f61'];
+    function resumenPotencia(data, ids, meters, remember=true) {
+        const valueNode = $('resumenPotenciaTotal'), detailNode = $('resumenPotenciaDetalle');
+        if (!valueNode || !detailNode) return;
+        if (remember && validTime(data.potencia_referencia_utc)) powerSummaryCache = {data, ids, meters, savedAt:Date.now()};
+        const pair = data.ultima_potencia_comparable, now = data.potencia_referencia_utc;
+        const policy = data.politica || {}, rows = pair && pair.ramas;
+        const samples = ids.map(id => rows && rows[id]);
+        const valid = ids.length === 2 && validTime(now) && Number.isFinite(policy.max_skew_s) && policy.max_skew_s >= 0 &&
+            pair && Number.isFinite(pair.valor) && validTime(pair.timestamp_utc) &&
+            samples.every(p => p && Number.isFinite(p.valor) && validTime(p.timestamp_utc) && p.timestamp_utc <= now && p.timestamp_utc >= range.inicio && p.timestamp_utc < range.fin) &&
+            Math.abs(samples[0].timestamp_utc - samples[1].timestamp_utc) <= policy.max_skew_s &&
+            pair.timestamp_utc === Math.max(...samples.map(p => p.timestamp_utc));
+        if (!valid) {
+            valueNode.textContent = 'Sin consolidado comparable';
+            detailNode.textContent = 'Falta una rama o no hay lecturas con tiempos compatibles en el período.';
+            return;
+        }
+        const current = data.potencia_total_kw.quality === 'completo' && Number.isFinite(policy.max_age_s) &&
+            samples.every((p,i) => now - p.timestamp_utc <= policy.max_age_s && meters[ids[i]] && meters[ids[i]].potencia_timestamp_utc === p.timestamp_utc && Number.isFinite(meters[ids[i]].potencia_kw));
+        valueNode.textContent = current ? `${fmt(pair.valor)} kW` : `Última potencia registrada: ${fmt(pair.valor)} kW`;
+        detailNode.textContent = `${current ? 'Lectura actual' : 'Lectura histórica del período; no es actual'} · ${date(pair.timestamp_utc)} · ME337-1: ${date(samples[0].timestamp_utc)} · ME337-2: ${date(samples[1].timestamp_utc)}`;
+    }
     function draw(data) {
         clearCharts();
         const meters = data.dispositivos;
@@ -89,6 +142,7 @@
         $('solarPT').textContent = data.potencia_total_kw.valor == null ? 'Sin lectura vigente' : `${fmt(data.potencia_total_kw.valor)} kW`;
         const powerTimes = ids.filter(id => meters[id].potencia_kw != null && meters[id].potencia_timestamp_utc != null).map(id => `${id === ids[0] ? 'ME337-1' : 'ME337-2'}: ${date(meters[id].potencia_timestamp_utc)}`);
         $('solarPQT').textContent = `${quality(data.potencia_total_kw.quality)}${powerTimes.length ? ' · Lecturas ' + powerTimes.join(' · ') : ' · Sin lectura vigente'}`;
+        resumenPotencia(data, ids, meters);
         $('solarET').textContent = `${fmt((data.generacion_total_kwh || data.exportacion_total_kwh).valor)}${(data.generacion_total_kwh || data.exportacion_total_kwh).valor == null ? '' : ' kWh'}`;
         const reverse = data.exportacion_total_kwh || {};
         if ($('reporteInversa')) $('reporteInversa').textContent = reverse.valor == null ? 'Sin datos' : `${fmt(reverse.valor)} kWh \u00b7 ${quality(reverse.quality)}`;
