@@ -380,6 +380,7 @@ async function mostrarGrafica(tipo) {
     }
 }
 
+let solicitudGraficaVariable = 0;
 async function graficarVariableSeleccionada(mostrarAlertas = true) {
     graficaActual = 'variable';
 
@@ -411,7 +412,9 @@ async function graficarVariableSeleccionada(mostrarAlertas = true) {
         return;
     }
 
-    const rango = obtenerRangoUnix();
+    const rango = document.querySelector('.solar-panel') ? obtenerRangoReporte() : obtenerRangoUnix();
+    if (!rango) return;
+    const solicitud = ++solicitudGraficaVariable;
 
     const params = new URLSearchParams({
         inicio: rango.inicio,
@@ -441,6 +444,7 @@ async function graficarVariableSeleccionada(mostrarAlertas = true) {
         }
 
         const data = await res.json();
+        if (solicitud !== solicitudGraficaVariable || (document.querySelector('.solar-panel') && rangoSolarConsultado !== rango)) return;
         const serie = data.serie || [];
 
         if (!serie.length) {
@@ -505,7 +509,7 @@ async function graficarVariableSeleccionada(mostrarAlertas = true) {
         });
 
         document.getElementById('tituloGrafica').innerText =
-            `${nombreGateway} | ${nombreDispositivo} | Unit ID ${unitId} | ${nombreVariable} ${unidad ? '(' + unidad + ')' : ''}`;
+            `${nombreGateway} | ${nombreDispositivo} | Unit ID ${unitId} | ${nombreVariable} ${unidad ? '(' + unidad + ')' : ''} · ${formatearHoraColombia(serie[0].timestamp_utc)} — ${formatearHoraColombia(serie[serie.length-1].timestamp_utc)}${serie.length >= 1000 ? ' · primeras 1000 muestras; cobertura parcial' : ''}`;
 
     } catch (error) {
         console.error('Error graficando variable:', error);
@@ -535,8 +539,36 @@ function normalizarRespuestaVariables(data) {
         return data.data;
     }
 
-    console.error('Formato inesperado en /api/variables:', data);
-    return [];
+    throw new Error('Respuesta de variables con estructura inválida');
+}
+
+let catalogoVariablesPromise = null;
+let catalogoVariablesCache = null;
+function obtenerCatalogoVariables() {
+    if (catalogoVariablesCache) return Promise.resolve(catalogoVariablesCache);
+    if (catalogoVariablesPromise) return catalogoVariablesPromise;
+    const controller = new AbortController();
+    let timer;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => { controller.abort(); reject(new Error('Tiempo de espera agotado al cargar variables')); }, 15000);
+    });
+    catalogoVariablesPromise = Promise.race([fetch('/api/variables', {signal: controller.signal}).then(async resp => {
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} al consultar variables`);
+        let data;
+        try { data = await resp.json(); } catch (_) { throw new Error('JSON inválido en catálogo de variables'); }
+        if (controller.signal.aborted) throw new Error('Tiempo de espera agotado al cargar variables');
+        const rows = normalizarRespuestaVariables(data);
+        if (!rows.every(v => v && typeof v === 'object' && v.unit_id != null)) throw new Error('Catálogo de variables inválido');
+        catalogoVariablesCache = rows;
+        return rows;
+    }), timeout]).finally(() => { clearTimeout(timer); catalogoVariablesPromise = null; });
+    return catalogoVariablesPromise;
+}
+
+function reintentarCatalogoVariables() {
+    catalogoVariablesCache = null;
+    cargarSelectorVariables();
+    cargarVariablesReporte();
 }
 
 function obtenerElementoPorIds(ids) {
@@ -552,14 +584,7 @@ function obtenerElementoPorIds(ids) {
 
 async function cargarSelectorVariables() {
     try {
-        const resp = await fetch('/api/variables');
-
-        if (!resp.ok) {
-            throw new Error(`HTTP ${resp.status} al consultar /api/variables`);
-        }
-
-        const data = await resp.json();
-        variablesDisponibles = normalizarRespuestaVariables(data);
+        variablesDisponibles = await obtenerCatalogoVariables();
 
         const selector = obtenerElementoPorIds([
             'selectVariable',
@@ -649,6 +674,14 @@ async function cargarSelectorVariables() {
 
     } catch (error) {
         console.error('Error cargando selector de variables:', error);
+        const selector = obtenerElementoPorIds(['selectVariable', 'selectorVariable']);
+        if (selector) {
+            selector.innerHTML = '';
+            const option = document.createElement('option');
+            option.value = '';
+            option.textContent = `Error: ${error.message}. Use Reintentar.`;
+            selector.appendChild(option);
+        }
     }
 }
 /* =========================
@@ -670,14 +703,7 @@ async function cargarVariablesReporte() {
 
         contenedor.innerHTML = 'Cargando variables...';
 
-        const resp = await fetch('/api/variables');
-
-        if (!resp.ok) {
-            throw new Error(`HTTP ${resp.status} al consultar /api/variables`);
-        }
-
-        const data = await resp.json();
-        const variables = normalizarRespuestaVariables(data);
+        const variables = await obtenerCatalogoVariables();
 
         variablesDisponiblesReporte = variables;
 
@@ -768,11 +794,15 @@ async function cargarVariablesReporte() {
         console.error('Error cargando variables para reporte:', error);
 
         if (contenedor) {
-            contenedor.innerHTML = `
-                <div class="mensaje-error-reporte">
-                    Error cargando variables. Revise la consola del navegador o el endpoint /api/variables.
-                </div>
-            `;
+            contenedor.innerHTML = '';
+            const message = document.createElement('div');
+            message.className = 'mensaje-error-reporte';
+            message.textContent = `Error cargando variables: ${error.message}. `;
+            const retry = document.createElement('button');
+            retry.type = 'button'; retry.textContent = 'Reintentar';
+            retry.addEventListener('click', reintentarCatalogoVariables);
+            message.appendChild(retry);
+            contenedor.appendChild(message);
         }
     }
 }
@@ -831,6 +861,10 @@ function generarReporteExcelSeleccionadas() {
     const rango = obtenerRangoReporte();
 
     if (!rango) {
+        return;
+    }
+    if (document.querySelector('.solar-panel') && rango.fin - rango.inicio > 86400) {
+        alert('El reporte de variables admite hasta un día por descarga. Seleccione un intervalo menor.');
         return;
     }
 
@@ -1326,6 +1360,7 @@ if (!document.querySelector('.solar-panel')) {
     cargarSelectorVariables();
     cargarVariablesReporte();
 }
+window.cargarCatalogoVariables = reintentarCatalogoVariables;
 actualizarTodo();
 
 setInterval(actualizarTodo, 30000);

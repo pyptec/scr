@@ -108,6 +108,19 @@
     if (legacyCards) legacyCards.hidden = true;
     // Los controles históricos no describen las dos ramas solares.
     container.querySelectorAll('.panel-graficas, .chart-box.mt, :scope > .panel-reportes, :scope > .tabla-box.mt').forEach(node => { node.hidden = true; });
+    for (const selector of [':scope > .panel-reportes', ':scope > .chart-box.mt']) {
+        const node = container.querySelector(selector);
+        if (node) {
+            node.hidden = false;
+            if (selector.includes('panel-reportes')) {
+                const note = document.createElement('p');
+                note.textContent = 'El Excel de variables usa el reporte histórico y admite hasta un día por descarga. Sus indicadores económicos son provisionales y no certifican ahorro.';
+                node.prepend(note);
+            }
+            panes[4].append(node);
+        }
+    }
+    if (initial === 4 && typeof window.cargarCatalogoVariables === 'function') window.cargarCatalogoVariables();
     move('.estado-gateway-box', panes[3]);
     const groupTitle = document.createElement('div');
     groupTitle.innerHTML = '<span class="vista-eyebrow">MONITOREO J1939</span><h2>Grupos electrógenos</h2>';

@@ -862,7 +862,8 @@ def api_variables():
             u.name AS variable,
             u.simbol AS simbolo
 
-        FROM mediciones_detalle md
+        FROM (SELECT DISTINCT gateway_id, source_type, device_id, unit_id
+              FROM mediciones_detalle) md
 
         LEFT JOIN dispositivos d
             ON CAST(NULLIF(TRIM(md.device_id), '') AS INTEGER) = d.device_id
