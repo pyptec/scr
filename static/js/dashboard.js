@@ -1481,7 +1481,7 @@ const j1939KpiInvalid = new Set();
 const j1939KpiSpecs = [
     ['engine_speed', 'RPM del motor', 'rpm', 15],
     ['coolant_temperature', 'Temperatura del refrigerante', '°C', 60],
-    ['dc_voltage_field_1', 'Voltaje DC (provisional)', 'V', 60],
+    ['dc_voltage_field_1', 'Voltaje de batería (V)', 'V', 60],
     ['engine_total_hours', 'Horas del motor', 'h', 120]
 ];
 
@@ -1495,6 +1495,7 @@ function j1939RenderKpis(signals, unavailable) {
         const expectedPgn = {engine_speed: 'F004', coolant_temperature: 'FEEE', dc_voltage_field_1: 'FEF7', engine_total_hours: 'FEE5'}[signal.key];
         if (String(signal.pgn).toUpperCase() !== expectedPgn || signal.unit !== spec[2]
             || !/^[0-9a-f]{2}$/i.test(signal.sourceAddress || '')
+            || (signal.key === 'dc_voltage_field_1' && signal.sourceAddress.toUpperCase() !== 'EA')
             || (signal.key === 'engine_speed' && j1939SelectedSource && signal.sourceAddress.toUpperCase() !== j1939SelectedSource)) continue;
         const age = J1939Diagnostics.signedAgeSeconds(signal.timestampUtc, now);
         const old = j1939Kpis.get(signal.key);
@@ -1529,7 +1530,7 @@ function j1939RenderKpis(signals, unavailable) {
         const value = signal ? `${key === 'dc_voltage_field_1' || key === 'engine_total_hours' ? signal.value.toFixed(2) : signal.value} ${unit}` : 'SIN DATOS';
         const local = signal ? new Intl.DateTimeFormat('es-CO', {timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'medium'}).format(new Date(signal.timestampUtc)) : '';
         const state = age !== null && age < 0 ? 'Registrado · vigencia no verificable' : recent ? 'Actual' : 'Desactualizado';
-        const quality = signal ? `${state} · ${age === null ? 'edad desconocida' : `${Math.floor(age)} s`} · ${local} Colombia · SA ${signal.sourceAddress}${key === 'dc_voltage_field_1' ? ' · identificación pendiente' : ''}` : 'Sin lectura válida';
+        const quality = signal ? `${state} · ${age === null ? 'edad desconocida' : `${Math.floor(age)} s`} · ${local} Colombia · SA ${signal.sourceAddress}${key === 'dc_voltage_field_1' ? ' · PGN FEF7 · identificación confirmada para SAMEE200 Alkosto' : ''}` : 'Sin lectura válida';
         if (card.children[1].textContent !== value) card.children[1].textContent = value;
         if (card.children[2].textContent !== quality) card.children[2].textContent = quality;
     }
@@ -1560,14 +1561,6 @@ function j1939RenderDiagnostics() {
         const summary = document.createElement('summary'); summary.textContent = 'Diagnóstico avanzado de comunicación y relojes';
         rpmDiagnostics.before(details); details.append(summary, rpmDiagnostics);
     }
-    section.querySelectorAll?.('.j1939-signal').forEach(card => {
-        const title = card.querySelector('span');
-        if (title && title.textContent === 'Voltaje de batería') {
-            title.textContent = 'Campo de voltaje DC 1';
-            const note = card.querySelector('small');
-            if (note) note.textContent = 'Identidad física pendiente de validación.';
-        }
-    });
     const staleSeconds = Number(section.dataset.staleSeconds) || 15;
     const now = Date.now();
     const select = document.getElementById('j1939RpmSource');

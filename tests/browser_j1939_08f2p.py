@@ -26,7 +26,7 @@ with sync_playwright() as p:
     page.locator('#engineLastSession summary').click()
     assert 'Tiempo verificado' in page.locator('#engineLastSession').inner_text()
     page.locator('#engineHistory button').click()
-    assert 'Voltaje DC 1' in page.locator('#engineDetail').inner_text()
+    assert 'Voltaje de batería' in page.locator('#engineDetail').inner_text()
     run=uuid.uuid4().hex[:10]
     for width in (390,1366):
         page.set_viewport_size({'width':width,'height':900})

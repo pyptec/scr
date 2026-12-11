@@ -176,7 +176,21 @@ test('cuatro KPI mantienen nodos y conservan última lectura como desactualizada
     assert.equal(h.element('j1939Signals').children[0], cards[0]);
     assert.equal(cards[0].children[1].textContent, '0 rpm');
     assert.match(cards[0].children[2].textContent, /Desactualizado/);
-    assert.match(cards[2].children[2].textContent, /identificación pendiente/);
+    assert.match(cards[2].children[2].textContent, /identificación confirmada para SAMEE200 Alkosto/);
+});
+test('bateria SA EA: ausente, reciente, antigua y otra fuente', async () => {
+    const h = browserHarness(); await flush();
+    const card = h.element('j1939Signals').children[2];
+    assert.equal(card.children[0].textContent, 'Voltaje de bater\u00eda (V)');
+    assert.equal(card.children[1].textContent, 'SIN DATOS');
+    const dc = signal({key:'dc_voltage_field_1', pgn:'FEF7', unit:'V', value:25.85});
+    h.context.j1939RenderKpis([{...dc, sourceAddress:'EB', value:99}], false);
+    assert.equal(card.children[1].textContent, 'SIN DATOS');
+    h.context.j1939RenderKpis([dc], false);
+    assert.equal(card.children[1].textContent, '25.85 V');
+    assert.match(card.children[2].textContent, /Actual.*SA EA.*PGN FEF7/);
+    h.context.j1939RenderKpis([{...dc, timestampUtc:new Date(now - 120000).toISOString()}], true);
+    assert.match(card.children[2].textContent, /Desactualizado/);
 });
 test('primer fallo HTTP mantiene reintento y no muestra RPM antigua', async () => {
     const h = browserHarness({fail: true}); await flush();
