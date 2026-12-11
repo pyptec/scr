@@ -42,9 +42,11 @@
     const kpis = document.createElement('div'); kpis.className = 'resumen-kpis';
     kpis.innerHTML = '<article><span>Generación del período</span><strong data-copy="solarET">Sin datos</strong><small>EPImp · intervalo común</small></article><article><span>Valor económico de referencia</span><strong data-copy="solarVT">Sin datos</strong><small>Referencia no certificada · consulte la calidad</small><small data-copy="solarEQT"></small></article><article><span>Potencia total</span><strong data-copy="solarPT">Sin datos</strong><small data-copy="solarPQT"></small></article><article><span>Calidad y cobertura</span><small data-copy="solarEQT">Sin consulta</small><small data-copy="solarTarifaEstado"></small></article>';
     const summaryGrid = document.createElement('div'); summaryGrid.className = 'resumen-graficas';
+    const economicGraphTitle = graphs[2].querySelector('h3');
+    if (economicGraphTitle) economicGraphTitle.textContent = 'Valor económico de referencia acumulado';
     graphs[0].classList.add('grafica-principal'); graphs[1].classList.add('grafica-principal');
     const econPie = document.createElement('div'); econPie.className = 'participacion-economica';
-    econPie.innerHTML = '<h3>Participación económica estimada</h3><p id="participacionEconomicaTexto">Sin datos comparables.</p><div class="solar-plot"><canvas id="participacionEconomica"></canvas></div><small>Con una tarifa común positiva, la participación coincide con la energética.</small>';
+    econPie.innerHTML = '<h3>Participación económica de referencia</h3><p id="participacionEconomicaTexto">Sin datos comparables.</p><div class="solar-plot"><canvas id="participacionEconomica"></canvas></div><small>Con una tarifa común positiva, la participación coincide con la energética.</small>';
     summaryGrid.append(graphs[0], graphs[1], graphs[3], econPie);
     panes[0].append(intro, kpis, summaryGrid);
     const controls = document.createElement('div'); controls.className = 'consulta-solar';
@@ -68,36 +70,43 @@
     panes[1].append(detailTitle, warning, detailKpis, cards, historical, detailPlot);
     const economicTitle = document.createElement('div'); economicTitle.innerHTML = '<span class="vista-eyebrow">VALORACIÓN DE REFERENCIA</span><h2>Análisis económico</h2><p>Valor de referencia de la generación; no representa necesariamente ahorro facturado ni ingresos.</p>';
     const economicCards = document.createElement('div'); economicCards.className = 'resumen-kpis economic-kpis';
-    economicCards.innerHTML = '<article><span>ME337-1</span><strong data-copy="solarV29">Sin datos</strong><small data-copy="solarEQ29"></small></article><article><span>ME337-2</span><strong data-copy="solarV30">Sin datos</strong><small data-copy="solarEQ30"></small></article><article><span>Total estimado</span><strong data-copy="solarVT">Sin datos</strong><small data-copy="solarTarifaEstado"></small></article>';
+    economicCards.innerHTML = '<article><span>ME337-1</span><strong data-copy="solarV29">Sin datos</strong><small data-copy="solarEQ29"></small></article><article><span>ME337-2</span><strong data-copy="solarV30">Sin datos</strong><small data-copy="solarEQ30"></small></article><article><span>Total de referencia</span><strong data-copy="solarVT">Sin datos</strong><small data-copy="solarTarifaEstado"></small></article>';
     const economicShare = document.createElement('div');
     economicShare.className = 'participacion-economica';
     economicShare.innerHTML = '<h3>Participación económica por rama</h3><p data-copy="participacionEconomicaTexto">Sin datos comparables.</p><small>Con tarifa común positiva coincide con la participación energética válida.</small>';
     panes[2].append(economicTitle, economicCards, economicShare, graphs[2]);
     const qualityTitle = document.createElement('div'); qualityTitle.innerHTML = '<span class="vista-eyebrow">ESTADO Y COBERTURA</span><h2>Calidad y diagnóstico</h2><p>Las ausencias o lagunas no confirman una falla física. Las lecturas antiguas no representan potencia actual.</p>';
     const quality = document.createElement('div'); quality.className = 'resumen-kpis';
-    quality.innerHTML = '<article><span>ME337-1</span><strong id="diagnosticoRama1">Sin consulta</strong><small id="diagnosticoDetalle1"></small></article><article><span>ME337-2</span><strong id="diagnosticoRama2">Sin consulta</strong><small id="diagnosticoDetalle2"></small></article><article><span>Consolidado</span><strong id="diagnosticoTotal">Sin consulta</strong><small id="diagnosticoTotalDetalle"></small></article>';
+    quality.innerHTML = '<article><span>ME337-1 · última lectura disponible</span><strong id="diagnosticoRama1">Sin consulta</strong><small id="diagnosticoDetalle1"></small></article><article><span>ME337-2 · última lectura disponible</span><strong id="diagnosticoRama2">Sin consulta</strong><small id="diagnosticoDetalle2"></small></article>';
+    const meterTitle = document.createElement('h3'); meterTitle.textContent = 'Estado de los medidores';
+    const communication = document.createElement('p'); communication.textContent = 'Datos registrados en el período consultado. Comunicación Modbus actual: no verificada.';
+    const totalTitle = document.createElement('h3'); totalTitle.textContent = 'Energía consolidada';
+    const totalCard = document.createElement('div'); totalCard.className = 'resumen-kpis';
+    totalCard.innerHTML = '<article><span>Energía calculada desde contador</span><strong id="diagnosticoTotal">Sin consulta</strong><small id="diagnosticoTotalDetalle"></small></article>';
+    const coverageTitle = document.createElement('h3'); coverageTitle.textContent = 'Cobertura del período';
     const coverage = document.createElement('div'); coverage.className = 'resumen-kpis';
-    coverage.innerHTML = '<article><span>Período solicitado · Colombia</span><strong data-copy="solarPeriodo">Sin consulta</strong><small>Fin exclusivo.</small></article><article><span>Adquisición</span><strong>No calculable</strong><small>El tramo energético no es porcentaje de muestras válidas ni prueba de adquisición continua.</small></article><article><span>Escala y calibración</span><strong>Potencia provisional</strong><small>Calibración e identificación pendientes de validación.</small></article>';
-    panes[3].append(qualityTitle, quality, coverage);
+    coverage.innerHTML = '<article><span>Período solicitado · Colombia</span><strong data-copy="solarPeriodo">Sin consulta</strong><small>Fin exclusivo.</small></article><article><span>Cobertura energética · tramo seleccionado</span><strong id="diagnosticoCobertura">Sin consulta</strong><small>Cobertura de adquisición no verificada; no es porcentaje de muestras válidas.</small></article>';
+    panes[3].append(qualityTitle, meterTitle, communication, quality, totalTitle, totalCard, coverageTitle, coverage);
     const diagnosticDetails = document.createElement('details');
-    diagnosticDetails.innerHTML = '<summary>Continuidad energética y zonas excluidas</summary><p id="diagnosticoIntervalos">Sin consulta.</p>';
+    diagnosticDetails.innerHTML = '<summary>Diagnóstico técnico avanzado</summary><p>Escala de potencia pendiente de validación; calibración e identificación de variables Modbus pendientes de acreditación. La comparación puntual de corriente con pinza no valida todas las magnitudes.</p><p id="diagnosticoIntervalos">Sin consulta.</p>';
     panes[3].append(diagnosticDetails);
     function renderDiagnostic() {
         const data = window.solarDatosConsultados;
         const set = (id, text) => { $(id).textContent = text; };
         if (!data) {
-            ['diagnosticoRama1','diagnosticoRama2','diagnosticoTotal'].forEach(id => set(id, 'Sin consulta'));
+            ['diagnosticoRama1','diagnosticoRama2','diagnosticoTotal','diagnosticoCobertura'].forEach(id => set(id, 'Sin consulta'));
             ['diagnosticoDetalle1','diagnosticoDetalle2','diagnosticoTotalDetalle'].forEach(id => set(id, ''));
             set('diagnosticoIntervalos', 'Sin consulta.'); return;
         }
-        const date = ts => Number.isFinite(ts) ? new Date(ts * 1000).toLocaleString('es-CO', {timeZone:'America/Bogota'}) : 'No disponible';
+        const validTime = ts => Number.isFinite(ts) && ts > 0 && Number.isFinite(new Date(ts * 1000).getTime());
+        const date = ts => validTime(ts) ? new Date(ts * 1000).toLocaleString('es-CO', {timeZone:'America/Bogota'}) : 'No disponible';
         const start = Date.parse($('fechaInicioReporte').value + ':00-05:00') / 1000;
         const end = Date.parse($('fechaFinReporte').value + ':00-05:00') / 1000;
         const duration = seconds => `${(seconds / 3600).toLocaleString('es-CO', {maximumFractionDigits:2})} h`;
-        const state = value => ({valido_provisional:'lectura provisional',ausente_o_desactualizada:'ausente o desactualizada',valido:'válida',estimado:'estimada',parcial:'parcial',insuficiente:'insuficiente',sin_datos:'sin datos',no_configurado:'sin configurar',configurado:'configurado',contador_decreciente:'contador decreciente',salto_anomalo:'salto anómalo',discontinuidad_metrologica_incierta:'incertidumbre metrológica',duplicado_conflictivo_o_invalido:'lecturas conflictivas o inválidas'})[value] || value || 'no disponible';
+        const state = value => ({valido_provisional:'datos registrados',ausente_o_desactualizada:'ausente o desactualizada',valido:'datos registrados',estimado:'frontera interpolada',parcial:'parcial',insuficiente:'insuficiente',sin_datos:'sin datos',no_configurado:'sin configurar',configurado:'configurado',contador_decreciente:'contador decreciente o reinicio',salto_anomalo:'salto anómalo',discontinuidad_metrologica_incierta:'incertidumbre metrológica',duplicado_conflictivo_o_invalido:'lecturas conflictivas o inválidas'})[value] || value || 'no disponible';
         const span = (energy, value) => {
             const c = energy && energy.cobertura;
-            if (value == null || !c || !Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(c.inicio_utc) || !Number.isFinite(c.fin_utc) || c.inicio_utc < start || c.fin_utc > end || c.fin_utc <= c.inicio_utc || end <= start) return 'Tramo y porcentaje temporal: no calculable';
+            if (value == null || !c || !Number.isFinite(start) || !Number.isFinite(end) || !validTime(c.inicio_utc) || !validTime(c.fin_utc) || c.inicio_utc < start || c.fin_utc > end || c.fin_utc <= c.inicio_utc || end <= start) return 'Tramo seleccionado no disponible';
             const seconds = c.fin_utc - c.inicio_utc;
             return `${date(c.inicio_utc)} — ${date(c.fin_utc)} · ${duration(seconds)} / ${duration(end-start)} (${(100*seconds/(end-start)).toLocaleString('es-CO',{maximumFractionDigits:2})} % del tiempo solicitado) · excluido ${duration(end-start-seconds)} (antes ${duration(c.inicio_utc-start)}, después ${duration(end-c.fin_utc)})`;
         };
@@ -106,16 +115,23 @@
         [1,2].forEach(i => { set(`diagnosticoRama${i}`, 'Medidor no disponible'); set(`diagnosticoDetalle${i}`, 'Sin metadatos de esta rama.'); });
         ids.slice(0,2).forEach((id, i) => {
             const m = (data.dispositivos || {})[id] || {}, e = m.generacion_periodo || {};
-            const ts = m.potencia_timestamp_utc, age = Number.isFinite(ts) && ts <= Date.now()/1000 ? Math.floor(Date.now()/1000-ts) : null;
-            set(`diagnosticoRama${i+1}`, ts == null ? 'Sin lectura de potencia en el período' : `Última potencia histórica: ${date(ts)} · ${age == null ? 'antigüedad no disponible' : duration(age)}`);
-            set(`diagnosticoDetalle${i+1}`, `Estado: ${state(m.potencia_quality)} · Energía: ${state(e.quality)} · ${span(e,e.kwh)} · Control de saltos: ${state(e.control_salto)} · Último contador EPImp en el período: ${m.contador_positivo_timestamp_utc == null ? 'no disponible' : date(m.contador_positivo_timestamp_utc)}`);
+            const ts = m.potencia_timestamp_utc, age = validTime(ts) && ts <= Date.now()/1000 ? Math.floor(Date.now()/1000-ts) : null;
+            const point = (Array.isArray(m.potencia_serie_kw) ? m.potencia_serie_kw : []).find(p => p && p.timestamp_utc === ts && Number.isFinite(p.valor));
+            const value = Number.isFinite(m.potencia_kw) ? m.potencia_kw : point && point.valor;
+            set(`diagnosticoRama${i+1}`, !validTime(ts) ? 'Sin lectura de potencia con fecha válida' : `${Number.isFinite(value) ? `${value.toLocaleString('es-CO',{maximumFractionDigits:3})} kW` : 'Valor de potencia no disponible'} · ${date(ts)}`);
+            set(`diagnosticoDetalle${i+1}`, `Antigüedad: ${age == null ? 'no disponible' : duration(age)} · ${state(m.potencia_quality)}`);
             const gaps = e.lagunas_internas;
             const intervals = (items, reason=false) => Array.isArray(items) ? (items.length ? items.map(s => `${date(s.inicio_utc)} — ${date(s.fin_utc)}${reason ? ` (${state(s.motivo)})` : ''}`).join('; ') : 'ninguno informado') : 'no disponibles';
-            intervalLines.push(`ME337-${i+1}: lagunas internas: ${intervals(gaps)}; tramos admisibles: ${intervals(e.segmentos_disponibles)}; tramos rechazados: ${intervals(e.segmentos_rechazados, true)}.`);
+            const c = e.cobertura || {};
+            const boundary = e.metodo === 'interpolacion_lineal' ? `Interpolación de fronteras: ${validTime(c.primera_muestra_utc) && validTime(c.ultima_muestra_utc) ? [c.inicio_utc !== c.primera_muestra_utc ? 'inicio' : null,c.fin_utc !== c.ultima_muestra_utc ? 'fin' : null].filter(Boolean).join(' y ') || 'detalle no disponible' : 'inicio o fin; detalle no disponible'}.` : e.metodo === 'observado' ? 'Fronteras observadas.' : 'Método de fronteras no disponible.';
+            intervalLines.push(`ME337-${i+1}: continuidad ${state(e.quality)}; control de saltos ${state(e.control_salto)}; último contador EPImp ${date(m.contador_positivo_timestamp_utc)}. ${boundary} Lagunas internas: ${intervals(gaps)}; tramos admisibles: ${intervals(e.segmentos_disponibles)}; tramos rechazados: ${intervals(e.segmentos_rechazados, true)}.`);
         });
         const total = data.generacion_total_kwh || {};
-        set('diagnosticoTotal', `${total.valor == null ? 'Energía no calculable' : `${Number(total.valor).toLocaleString('es-CO')} kWh`} · ${state(total.quality)}`);
-        set('diagnosticoTotalDetalle', `${span(total,total.valor)} · Otros tramos no se suman.`);
+        set('diagnosticoTotal', total.valor == null ? 'Energía no disponible' : `${Number(total.valor).toLocaleString('es-CO')} kWh`);
+        const common = data.generacion_comun_por_rama || {};
+        const methods = ids.slice(0,2).map(id => common[id]).filter(Boolean);
+        set('diagnosticoTotalDetalle', total.valor == null ? `No hay un tramo común admisible: ${state(total.quality)}.` : `ME337-1 y ME337-2 · ${state(total.quality)}${methods.some(e => e.metodo === 'interpolacion_lineal') ? ' · incluye frontera interpolada' : methods.length === 2 && methods.every(e => e.metodo === 'observado') ? ' · fronteras observadas' : ' · método de fronteras sin detalle'} · ${date((total.cobertura || {}).inicio_utc)} — ${date((total.cobertura || {}).fin_utc)}`);
+        set('diagnosticoCobertura', span(total,total.valor));
         const excluded = Array.isArray(total.intervalos_no_incluidos) ? total.intervalos_no_incluidos.map(s => `${date(s.inicio_utc)} — ${date(s.fin_utc)}`).join('; ') || 'ninguno informado' : 'no disponibles';
         set('diagnosticoIntervalos', intervalLines.join(' ') + ` Zonas fuera del tramo común: ${excluded}. El tiempo excluido puede contener otras lecturas válidas.`);
     }
@@ -180,8 +196,8 @@
         }
     }
     if (initial === 4 && typeof window.cargarCatalogoVariables === 'function') window.cargarCatalogoVariables();
-    move('.estado-gateway-box', panes[3]);
-    const gatewayBox = panes[3].querySelector('.estado-gateway-box');
+    move('.estado-gateway-box', diagnosticDetails);
+    const gatewayBox = diagnosticDetails.querySelector('.estado-gateway-box');
     if (gatewayBox) {
         gatewayBox.querySelector('h2').textContent = 'Gateway · registros históricos';
         const note = document.createElement('details');

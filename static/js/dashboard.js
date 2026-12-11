@@ -543,7 +543,7 @@ async function graficarVariableSeleccionada(mostrarAlertas = true) {
 const ACCESOS_ELECTRICOS = {
     corrientes:{titulo:'Corrientes por fase',unidad:'A',variables:[[10,'L1'],[11,'L2'],[12,'L3']]},
     voltajes:{titulo:'Voltajes línea-neutro',unidad:'V',variables:[[7,'L1-N'],[8,'L2-N'],[9,'L3-N']]},
-    potencia:{titulo:'Potencia activa',unidad:'kW (escala provisional)',variables:[[61,'total por medidor']]},
+    potencia:{titulo:'Potencia activa',unidad:'kW (escala pendiente de validación)',variables:[[61,'total por medidor']]},
     factor:{titulo:'Factor de potencia',unidad:'sin unidad',variables:[[70,'L1'],[71,'L2'],[72,'L3'],[73,'total por medidor']]}
 };
 
@@ -605,7 +605,7 @@ async function mostrarGraficaRapida(tipo) {
         document.getElementById('tituloGrafica').textContent = `${spec.titulo} · ${spec.unidad}`;
         const hasData = datasets.some(d=>d.data.some(p=>p.y!==null));
         chartPrincipal = new Chart(document.getElementById('chartPrincipal').getContext('2d'),{type:'line',data:{datasets},options:{responsive:true,animation:false,parsing:false,spanGaps:false,plugins:{title:{display:!hasData,text:'Sin lecturas para las variables seleccionadas'}},scales:{x:{type:'linear',display:hasData,ticks:{callback:value=>formatearHoraColombia(value)}},y:{display:hasData,title:{display:true,text:spec.unidad}}}}});
-        if (status) status.textContent = [missing.length ? `Cobertura parcial o ausente: ${missing.join(', ')}.` : 'Series disponibles.',partial ? 'Cobertura parcial en los extremos del período.' : '',gap ? 'Hay lagunas sin conectar.' : '',truncated ? 'Se muestran las primeras 1000 muestras por variable; intervalo truncado.' : '',tipo === 'potencia' && solar.visualizacion ? 'Total: muestras seleccionadas, sin promediar; escala provisional.' : '', 'Las leyendas permiten mostrar u ocultar cada serie.'].filter(Boolean).join(' ');
+        if (status) status.textContent = [missing.length ? `Cobertura parcial o ausente: ${missing.join(', ')}.` : 'Series disponibles.',partial ? 'Cobertura parcial en los extremos del período.' : '',gap ? 'Hay lagunas sin conectar.' : '',truncated ? 'Se muestran las primeras 1000 muestras por variable; intervalo truncado.' : '',tipo === 'potencia' && solar.visualizacion ? 'Total: muestras seleccionadas, sin promediar; escala pendiente de validación.' : '', 'Las leyendas permiten mostrar u ocultar cada serie.'].filter(Boolean).join(' ');
     } catch (error) {
         if (request === solicitudGraficaVariable && rangoSolarConsultado === rango && status) status.textContent = controller.signal.aborted ? 'Tiempo de espera agotado al consultar series.' : `No se pudo graficar: ${error.message}`;
     } finally {

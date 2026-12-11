@@ -38,16 +38,18 @@ with tempfile.TemporaryDirectory(prefix='samee_08f2m_') as folder:
             with page.expect_response(lambda r:'/api/solar/consolidado?' in r.url and r.status==200,timeout=30000):
                 page.locator('#solarFiltro').evaluate('el => el.requestSubmit()')
             page.wait_for_function("document.querySelector('#solarEstado').textContent.includes('Consulta cargada')")
-            assert 'tiempo solicitado' in page.locator('#diagnosticoDetalle1').inner_text()
-            assert 'No calculable' in page.locator('#vista-calidad').inner_text()
-            assert 'Potencia provisional' in page.locator('#vista-calidad').inner_text()
+            assert 'tiempo solicitado' in page.locator('#diagnosticoCobertura').inner_text()
+            assert 'Cobertura de adquisición no verificada' in page.locator('#vista-calidad').inner_text()
+            assert 'Comunicación Modbus actual: no verificada' in page.locator('#vista-calidad').inner_text()
+            page.locator('#vista-calidad details').first.evaluate('(el) => el.open = true')
+            assert 'Escala de potencia pendiente de validación' in page.locator('#vista-calidad').inner_text()
             run=uuid.uuid4().hex[:10]
             for width in (320,375,390,768,1366):
                 page.set_viewport_size({'width':width,'height':900})
                 page.wait_for_timeout(150)
                 dims=page.evaluate('''() => ({client:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth})''')
                 assert dims['client']==dims['scroll'], (width,dims)
-                out=ROOT/'docs/bitacora'/f'08f2m_{run}_{width}.png'
+                out=ROOT/'docs/bitacora'/f'08f2n_{run}_{width}.png'
                 page.screenshot(path=str(out),full_page=True)
                 print('VISUAL_SINTETICO',width,'PASS',out.name,flush=True)
             assert not errors, errors

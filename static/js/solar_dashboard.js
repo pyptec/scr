@@ -6,7 +6,7 @@
     let requestId = 0;
     let range = null;
     const fmt = value => value === null || value === undefined ? 'Sin datos' : Number(value).toLocaleString('es-CO', {maximumFractionDigits: 3});
-    const quality = value => ({completo:'Completa',valido:'Válida',estimado:'Estimada',observada:'Observada',estimada:'Estimada',valido_provisional:'Lectura provisional',discontinuidad_metrologica_incierta:'Provisional: incertidumbre metrológica',provisional_discontinuidad_metrologica:'Provisional por incertidumbre metrológica',parcial:'Parcial',insuficiente:'Información insuficiente',sin_datos:'Sin datos',no_disponible:'No disponible',ausente_o_desactualizada:'Ausente o desactualizada',duplicado_conflictivo_o_invalido:'Lecturas conflictivas o inválidas',contador_decreciente:'Contador decreciente',contador_invalido:'Contador inválido',salto_anomalo:'Salto anómalo',laguna:'Laguna de datos',cobertura_desalineada:'Coberturas sin coincidencia',desalineado:'Lecturas desalineadas',sin_configuracion:'Sin configuración',no_configurado:'sin configurar',configurado:'configurado'})[value] || 'Estado no disponible';
+    const quality = value => ({completo:'Ambas ramas disponibles',valido:'Datos registrados',estimado:'Frontera interpolada',observada:'Observada',estimada:'Con interpolación',valido_provisional:'Dato registrado; escala pendiente de validación',discontinuidad_metrologica_incierta:'Incertidumbre metrológica',provisional_discontinuidad_metrologica:'Incertidumbre metrológica',parcial:'Parcial',insuficiente:'Información insuficiente',sin_datos:'Sin datos',no_disponible:'No disponible',ausente_o_desactualizada:'Ausente o desactualizada',duplicado_conflictivo_o_invalido:'Lecturas conflictivas o inválidas',contador_decreciente:'Contador decreciente',contador_invalido:'Contador inválido',salto_anomalo:'Salto anómalo',laguna:'Laguna de datos',cobertura_desalineada:'Coberturas sin coincidencia',desalineado:'Lecturas desalineadas',sin_configuracion:'Sin configuración',no_configurado:'sin configurar',configurado:'configurado'})[value] || 'Estado no disponible';
     const validTime = ts => typeof ts === 'number' && Number.isFinite(ts) && ts > 0 && Number.isFinite(new Date(ts * 1000).getTime());
     const date = ts => validTime(ts) ? new Date(ts * 1000).toLocaleString('es-CO', {timeZone:'America/Bogota', year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}) : 'Sin fecha';
     const localInput = ms => {
@@ -81,7 +81,7 @@
             $(`solarP${slot}`).textContent = meter.potencia_kw == null ? 'Sin lectura vigente' : `${fmt(meter.potencia_kw)} kW`;
             $(`solarPQ${slot}`).textContent = `${quality(meter.potencia_quality)} · ${meter.potencia_timestamp_utc == null ? 'sin lectura' : date(meter.potencia_timestamp_utc)}`;
             $(`solarE${slot}`).textContent = `${fmt(energy.kwh)}${energy.kwh == null ? '' : ' kWh'}`;
-            $(`solarEQ${slot}`).textContent = `${quality(energy.quality)} · tramo energético ${energy.kwh == null ? 'no verificable: ' + quality(energy.quality) : `${date(energy.cobertura.inicio_utc)} — ${date(energy.cobertura.fin_utc)}`}${energy.motivo_parcial === 'laguna_interna_tramo_continuo_seleccionado' ? ' · tramo continuo seleccionado; otras zonas excluidas' : ''} · control de saltos ${quality(energy.control_salto)}`;
+            $(`solarEQ${slot}`).textContent = `${quality(energy.quality)}${energy.metodo === 'interpolacion_lineal' && energy.quality !== 'estimado' ? ' · frontera interpolada' : ''} · tramo energético ${energy.kwh == null ? 'no disponible' : `${date(energy.cobertura.inicio_utc)} — ${date(energy.cobertura.fin_utc)}`}${energy.motivo_parcial === 'laguna_interna_tramo_continuo_seleccionado' ? ' · otras zonas excluidas' : ''}`;
             const historical = (meter.potencia_serie_kw || []).filter(p => p.valor != null).at(-1);
             const historicalNode = $(`detalleUltima${index+1}`);
             if (historicalNode) historicalNode.textContent = historical ? `${fmt(historical.valor)} kW · ${date(historical.timestamp_utc)}` : 'Sin datos';
@@ -93,7 +93,8 @@
         const reverse = data.exportacion_total_kwh || {};
         if ($('reporteInversa')) $('reporteInversa').textContent = reverse.valor == null ? 'Sin datos' : `${fmt(reverse.valor)} kWh \u00b7 ${quality(reverse.quality)}`;
         const totalCoverage = data.generacion_total_kwh && data.generacion_total_kwh.cobertura;
-        $('solarEQT').textContent = `Calidad: ${quality((data.generacion_total_kwh || data.exportacion_total_kwh).quality)} · Tramo energético común: ${totalCoverage ? `${date(totalCoverage.inicio_utc)} — ${date(totalCoverage.fin_utc)}` : 'no disponible'}${(data.generacion_total_kwh || {}).motivo_parcial ? ' · tramo común continuo; otras zonas excluidas' : ''} · Participación: ${quality(data.participacion_generacion_quality || data.participacion_quality)}`;
+        const commonMethods = Object.values(data.generacion_comun_por_rama || {});
+        $('solarEQT').textContent = `Calidad: ${quality((data.generacion_total_kwh || data.exportacion_total_kwh).quality)}${commonMethods.some(x => x && x.metodo === 'interpolacion_lineal') ? ' · frontera interpolada' : ''} · Tramo energético común: ${totalCoverage ? `${date(totalCoverage.inicio_utc)} — ${date(totalCoverage.fin_utc)}` : 'no disponible'}${(data.generacion_total_kwh || {}).motivo_parcial ? ' · tramo común continuo; otras zonas excluidas' : ''} · Participación: ${quality(data.participacion_generacion_quality || data.participacion_quality)}`;
         const stats = data.potencia_periodo || {};
         if ($('detalleMax')) $('detalleMax').textContent = stats.maximo_kw == null ? 'Sin datos' : `${fmt(stats.maximo_kw)} kW`;
         if ($('detalleMedia')) $('detalleMedia').textContent = stats.media_muestras_kw == null ? 'Sin datos' : `${fmt(stats.media_muestras_kw)} kW (${stats.muestras_comparables} muestras)`;
@@ -137,7 +138,7 @@
             if (window.solarEconomico) window.solarEconomico.setData(data);
             $('solarEstado').dataset.renderMs = String(Math.round(ms));
             $('solarEstado').dataset.processMs = String(Math.round(Math.max(0, performance.now()-drawStarted-ms)));
-            $('solarEstado').textContent = `Consulta cargada · participación ${quality(data.participacion_generacion_quality || data.participacion_quality)} · escala de potencia provisional`;
+            $('solarEstado').textContent = `Consulta cargada · participación ${quality(data.participacion_generacion_quality || data.participacion_quality)} · escala de potencia pendiente de validación`;
             $('solarCsv').disabled = $('solarExcel').disabled = Boolean(window.solarEconomico && !window.solarEconomico.valid());
             if (typeof actualizarTodo === 'function') actualizarTodo();
         } catch (error) { if (id===requestId) reset(error instanceof TypeError ? 'Respuesta solar incompleta.' : (error.message || 'No se pudo consultar el período.')); }
