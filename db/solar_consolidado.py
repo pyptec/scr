@@ -136,9 +136,42 @@ def _generation_energy(samples, conflict, start, end, metrological_event=False):
     if a >= b:
         return _energy(samples, conflict, start, end)
     result = _energy(samples, conflict, a, b)
+    if result['quality'] == 'laguna':
+        # Never bridge a gap: evaluate each uninterrupted run separately.
+        runs = []
+        first = 0
+        gap_limit = _max_gap()
+        for index in range(1, len(samples)):
+            if samples[index][0] - samples[index - 1][0] > gap_limit:
+                runs.append(samples[first:index])
+                first = index
+        runs.append(samples[first:])
+        segments = []
+        rejected = []
+        for run in runs:
+            if len(run) < 2:
+                continue
+            left, right = max(start, run[0][0]), min(end, run[-1][0])
+            if left >= right:
+                continue
+            value = _energy(run, False, left, right)
+            if value['kwh'] is not None:
+                segments.append(value)
+            else:
+                rejected.append(dict(inicio_utc=left, fin_utc=right, motivo=value['quality']))
+        if segments:
+            # A single contiguous interval is selected, not a sum across gaps.
+            result = max(segments, key=lambda v: (v['cobertura']['fin_utc'] - v['cobertura']['inicio_utc'], -v['cobertura']['inicio_utc']))
+            result['segmentos_disponibles'] = [dict(inicio_utc=v['cobertura']['inicio_utc'], fin_utc=v['cobertura']['fin_utc'], kwh=v['kwh'], quality=v['quality']) for v in segments]
+            result['motivo_parcial'] = 'laguna_interna_tramo_continuo_seleccionado'
+            result['quality'] = 'parcial'
+            result['cobertura']['completa'] = False
+        result['segmentos_rechazados'] = rejected
+        result['lagunas_internas'] = [dict(inicio_utc=x[-1][0], fin_utc=y[0][0]) for x, y in zip(runs, runs[1:]) if start <= x[-1][0] < y[0][0] <= end]
     if result['kwh'] is not None and (a != start or b != end):
         result['quality'] = 'parcial'
         result['cobertura']['completa'] = False
+        result.setdefault('motivo_parcial', 'extremos_sin_lectura')
     # El día de la intervención es conocido, no su hora. No se inventa corte.
     day_start = int(datetime(2026, 12, 7, 5, tzinfo=timezone.utc).timestamp())
     if metrological_event and result['kwh'] is not None and start < day_start + 86400 and end > day_start:
@@ -146,18 +179,25 @@ def _generation_energy(samples, conflict, start, end, metrological_event=False):
     return result
 
 
-def resumen(conn, start, end, now, limitar_energia=True, branches=None, _generation=False):
+def resumen(conn, start, end, now, limitar_energia=True, branches=None, _generation=False, _sample_cache=None):
     """Intervalo UTC [inicio, fin); el contador en fin define la frontera."""
     if branches is None:
         from db.solar_config import solar_branches
         branches = solar_branches()
+    if _sample_cache is None:
+        _sample_cache = {}
+    def read_samples(device, unit, first, last, gateway):
+        key = (device, unit, first, last, gateway)
+        if key not in _sample_cache:
+            _sample_cache[key] = _samples(conn, device, unit, first, last, gateway)
+        return _sample_cache[key]
     DEVICES = tuple(branches)
     devices = {}
     skew_limit = _power_skew()
     energy_samples = {}
     for device in DEVICES:
-        power, power_bad = _samples(conn, device, branches[device]["power"], start, min(now, end - 1), branches[device]["gateway"])
-        energy, energy_bad = _samples(conn, device, branches[device]["energy"], max(0, start - _max_gap()), min(now, end + _max_gap()), branches[device]["gateway"])
+        power, power_bad = read_samples(device, branches[device]["power"], start, min(now, end - 1), branches[device]["gateway"])
+        energy, energy_bad = read_samples(device, branches[device]["energy"], max(0, start - _max_gap()), min(now, end + _max_gap()), branches[device]["gateway"])
         energy_samples[str(device)] = energy
         observed = [sample for sample in energy if sample[0] < end]
         latest = power[-1] if power else None
@@ -261,7 +301,7 @@ def resumen(conn, start, end, now, limitar_energia=True, branches=None, _generat
             'participacion_quality': ('estimada' if any(devices[str(i)]['exportacion_periodo']['quality'] == 'estimado' for i in DEVICES) else 'observada') if all(v is not None for v in shares.values()) else 'no_disponible'}
     if not _generation and all('positive_energy' in b for b in branches.values()):
         positive = {d: dict(b, energy=b['positive_energy']) for d, b in branches.items()}
-        gen = resumen(conn, start, end, now, limitar_energia, positive, _generation=True)
+        gen = resumen(conn, start, end, now, limitar_energia, positive, _generation=True, _sample_cache=_sample_cache)
         for key in devices:
             devices[key]['generacion_periodo'] = gen['dispositivos'][key]['exportacion_periodo']
             devices[key]['contador_positivo_kwh'] = gen['dispositivos'][key]['contador_exportacion_kwh']
@@ -270,7 +310,7 @@ def resumen(conn, start, end, now, limitar_energia=True, branches=None, _generat
             devices[key]['contador_inverso_kwh'] = devices[key]['contador_exportacion_kwh']
             from db.solar_coherencia import comparar_potencia_contador
             coverage = devices[key]['generacion_periodo']['cobertura']
-            power, power_conflict = _samples(conn, int(key), branches[int(key)]['power'], coverage['inicio_utc'], min(now, coverage['fin_utc']), branches[int(key)]['gateway'])
+            power, power_conflict = read_samples(int(key), branches[int(key)]['power'], coverage['inicio_utc'], min(now, coverage['fin_utc']), branches[int(key)]['gateway'])
             period = devices[key]['generacion_periodo']
             counter = {'kwh': None, 'quality': 'insuficiente'}
             reason = 'muestras_potencia_insuficientes'
@@ -280,7 +320,7 @@ def resumen(conn, start, end, now, limitar_energia=True, branches=None, _generat
                 reason = 'contador_' + period['quality']
             elif len(power) >= 2:
                 first, last = power[0][0], power[-1][0]
-                samples, conflict = _samples(conn, int(key), branches[int(key)]['positive_energy'],
+                samples, conflict = read_samples(int(key), branches[int(key)]['positive_energy'],
                                              max(0, first - _max_gap()), min(now, last + _max_gap()), branches[int(key)]['gateway'])
                 counter = _energy(samples, conflict, first, last)
                 reason = 'contador_' + counter['quality'] if counter['kwh'] is None else None
@@ -293,11 +333,28 @@ def resumen(conn, start, end, now, limitar_energia=True, branches=None, _generat
             devices[key]['coherencia_diagnostica'] = diagnostic
         periods = [devices[str(d)]['generacion_periodo'] for d in DEVICES]
         covers = [p['cobertura'] for p in periods]
-        common_start = max(c['inicio_utc'] for c in covers)
-        common_end = min(c['fin_utc'] for c in covers)
+        # Find all common continuous spans, even when each branch's longest
+        # individual span is different. Never sum spans across an outage.
+        spans = []
+        for period in periods:
+            candidates = period.get('segmentos_disponibles')
+            if candidates is None:
+                candidates = [period['cobertura']] if period['kwh'] is not None else []
+            spans.append([(s['inicio_utc'], s['fin_utc']) for s in candidates])
+        intersections = []
+        if len(spans) == 2:
+            i = j = 0
+            while i < len(spans[0]) and j < len(spans[1]):
+                a, b = spans[0][i], spans[1][j]
+                left, right = max(a[0], b[0]), min(a[1], b[1])
+                if left < right:
+                    intersections.append((left, right))
+                if a[1] <= b[1]: i += 1
+                if b[1] <= a[1]: j += 1
+        common_start, common_end = max(intersections, key=lambda s: (s[1]-s[0], -s[0])) if intersections else (max(c['inicio_utc'] for c in covers), min(c['fin_utc'] for c in covers))
         common = None
         if all(p['kwh'] is not None for p in periods) and common_start < common_end:
-            common = resumen(conn, common_start, common_end, now, limitar_energia, positive, _generation=True)
+            common = resumen(conn, common_start, common_end, now, limitar_energia, positive, _generation=True, _sample_cache=_sample_cache)
         common_periods = {str(d): common['dispositivos'][str(d)]['exportacion_periodo'] for d in DEVICES} if common else {}
         valid_common = bool(common) and all(p['kwh'] is not None for p in common_periods.values())
         total_generation = dict(common['exportacion_total_kwh']) if valid_common else {'valor': None, 'quality': 'cobertura_desalineada' if all(p['kwh'] is not None for p in periods) else 'insuficiente', 'motivo': 'cobertura_desalineada' if all(p['kwh'] is not None for p in periods) else ', '.join(str(d) + ':' + (p.get('motivo') or p['quality']) for d, p in zip(DEVICES, periods) if p['kwh'] is None)}
@@ -308,6 +365,10 @@ def resumen(conn, start, end, now, limitar_energia=True, branches=None, _generat
             total_generation['quality'] = 'parcial' if reliable else 'discontinuidad_metrologica_incierta'
         if valid_common:
             total_generation['cobertura'] = {'inicio_utc': common_start, 'fin_utc': common_end, 'completa': common_start == start and common_end == end}
+            total_generation['intervalos_no_incluidos'] = ([{'inicio_utc': start, 'fin_utc': common_start}] if start < common_start else []) + ([{'inicio_utc': common_end, 'fin_utc': end}] if common_end < end else [])
+            if len(intersections) > 1 or any(p.get('motivo_parcial') == 'laguna_interna_tramo_continuo_seleccionado' for p in periods):
+                total_generation['segmentos_comunes_disponibles'] = [{'inicio_utc': a, 'fin_utc': b} for a, b in intersections]
+                total_generation['motivo_parcial'] = 'lagunas_internas_tramo_comun_continuo_seleccionado'
         result.update(generacion_total_kwh=total_generation, generacion_serie_kwh=common['exportacion_serie_kwh'] if valid_common else [dict(p, total_kwh=None, quality='sin_cobertura_comun') for p in gen['exportacion_serie_kwh']],
                       generacion_comun_por_rama=common_periods,
                       participacion_generacion_porcentaje=common['participacion_porcentaje'] if reliable or provisional else {str(d): None for d in DEVICES},

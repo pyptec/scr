@@ -80,7 +80,7 @@
             $(`solarP${slot}`).textContent = meter.potencia_kw == null ? 'Sin lectura vigente' : `${fmt(meter.potencia_kw)} kW`;
             $(`solarPQ${slot}`).textContent = `${quality(meter.potencia_quality)} · ${meter.potencia_timestamp_utc == null ? 'sin lectura' : date(meter.potencia_timestamp_utc)}`;
             $(`solarE${slot}`).textContent = `${fmt(energy.kwh)}${energy.kwh == null ? '' : ' kWh'}`;
-            $(`solarEQ${slot}`).textContent = `${quality(energy.quality)} · cobertura ${energy.kwh == null ? 'no verificable: ' + quality(energy.quality) : energy.cobertura.completa ? 'completa' : `${date(energy.cobertura.inicio_utc)} — ${date(energy.cobertura.fin_utc)} (parcial)`} · control de saltos ${quality(energy.control_salto)}`;
+            $(`solarEQ${slot}`).textContent = `${quality(energy.quality)} · cobertura ${energy.kwh == null ? 'no verificable: ' + quality(energy.quality) : energy.cobertura.completa ? 'completa' : `${date(energy.cobertura.inicio_utc)} — ${date(energy.cobertura.fin_utc)} (parcial)`}${energy.motivo_parcial === 'laguna_interna_tramo_continuo_seleccionado' ? ' · tramo continuo seleccionado; otras zonas excluidas' : ''} · control de saltos ${quality(energy.control_salto)}`;
             const historical = (meter.potencia_serie_kw || []).filter(p => p.valor != null).at(-1);
             const historicalNode = $(`detalleUltima${index+1}`);
             if (historicalNode) historicalNode.textContent = historical ? `${fmt(historical.valor)} kW · ${date(historical.timestamp_utc)}` : 'Sin datos';
@@ -92,7 +92,7 @@
         const reverse = data.exportacion_total_kwh || {};
         if ($('reporteInversa')) $('reporteInversa').textContent = reverse.valor == null ? 'Sin datos' : `${fmt(reverse.valor)} kWh \u00b7 ${quality(reverse.quality)}`;
         const totalCoverage = data.generacion_total_kwh && data.generacion_total_kwh.cobertura;
-        $('solarEQT').textContent = `Calidad: ${quality((data.generacion_total_kwh || data.exportacion_total_kwh).quality)} · Cobertura: ${totalCoverage ? `${totalCoverage.completa ? 'completa' : 'parcial'} (${date(totalCoverage.inicio_utc)} — ${date(totalCoverage.fin_utc)})` : 'no disponible'} · Participación: ${quality(data.participacion_generacion_quality || data.participacion_quality)}`;
+        $('solarEQT').textContent = `Calidad: ${quality((data.generacion_total_kwh || data.exportacion_total_kwh).quality)} · Cobertura: ${totalCoverage ? `${totalCoverage.completa ? 'completa' : 'parcial'} (${date(totalCoverage.inicio_utc)} — ${date(totalCoverage.fin_utc)})` : 'no disponible'}${(data.generacion_total_kwh || {}).motivo_parcial ? ' · tramo común continuo; otras zonas excluidas' : ''} · Participación: ${quality(data.participacion_generacion_quality || data.participacion_quality)}`;
         const stats = data.potencia_periodo || {};
         if ($('detalleMax')) $('detalleMax').textContent = stats.maximo_kw == null ? 'Sin datos' : `${fmt(stats.maximo_kw)} kW`;
         if ($('detalleMedia')) $('detalleMedia').textContent = stats.media_muestras_kw == null ? 'Sin datos' : `${fmt(stats.media_muestras_kw)} kW (${stats.muestras_comparables} muestras)`;

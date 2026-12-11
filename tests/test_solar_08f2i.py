@@ -38,12 +38,13 @@ class Solar08F2I(unittest.TestCase):
         for d in (60, 61):
             self.add(d, [(start, 10), (start + 3000, 10)], unit=61)
         data = resumen(self.db, start, start + 3 * 86400, start + 3 * 86400, branches=BRANCHES)
-        self.assertEqual(data['dispositivos']['60']['generacion_periodo']['quality'], 'laguna')
-        self.assertEqual(data['generacion_total_kwh']['motivo'], '60:laguna')
-        self.assertIsNone(data['generacion_total_kwh']['valor'])
+        self.assertEqual(data['dispositivos']['60']['generacion_periodo']['kwh'], 1)
+        self.assertEqual(data['dispositivos']['60']['generacion_periodo']['motivo_parcial'], 'laguna_interna_tramo_continuo_seleccionado')
+        self.assertEqual(data['generacion_total_kwh']['valor'], 2)
+        self.assertEqual(data['generacion_total_kwh']['cobertura']['fin_utc'], start + 600)
         self.assertTrue(data['potencia_total_serie_kw'])
         self.assertTrue(any(p['dispositivos_kwh']['61'] is not None for p in data['generacion_serie_kwh']))
-        self.assertTrue(all(p['total_kwh'] is None for p in data['generacion_serie_kwh']))
+        self.assertEqual(data['generacion_serie_kwh'][-1]['total_kwh'], 2)
 
     def test_boundaries_and_invalid_counters(self):
         cases = [([], 50, 300, None, 'insuficiente'), ([(100, 10)], 50, 300, None, 'insuficiente'),
