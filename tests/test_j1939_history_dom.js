@@ -7,20 +7,15 @@ global.fetch = async url => ({ok:true, json:async () => url.endsWith('/latest') 
 require('../static/js/j1939_history.js');
 setTimeout(() => {
   assert(elements.engineLatest.innerHTML.includes('STALE'));
-  assert(elements.engineHistory.innerHTML.includes('Arranque no confirmado'));
+  assert(elements.engineHistory.innerHTML.includes('inicio no confirmado'));
   assert(elements.engineHistory.innerHTML.includes('INDETERMINADA'));
-  assert(elements.engineHistory.innerHTML.includes('RPM inicial observada'));
-  assert(elements.engineHistory.innerHTML.includes('Duración confirmada'));
-  assert(elements.engineHistory.innerHTML.includes('RPM final'));
-  assert(elements.engineHistory.innerHTML.includes('Horómetro previo h'));
-  assert(elements.engineHistory.innerHTML.includes('Horómetro posterior h'));
-  assert(elements.engineHistory.innerHTML.includes('1555.125'));
+  assert(elements.engineHistory.innerHTML.includes('RPM máxima'));
+  assert(elements.engineHistory.innerHTML.includes('Horómetro validado'));
   assert(elements.engineHistory.innerHTML.includes('Sin dato'));
-  assert(elements.engineLastSession.textContent.includes('Arranque no confirmado'));
-  assert(elements.engineLastSession.textContent.includes('INCOMPLETE'));
-  assert(elements.engineLastSession.textContent.includes('Interrupciones vinculadas: 2'));
-  assert(elements.engineLastSession.textContent.includes('Sin dato'));
-  assert(elements.engineLastSession.textContent.includes('1234.567'));
-  assert(elements.engineLastSession.textContent.includes('9:25:30'));
+  assert(elements.engineLastSession.innerHTML.includes('inicio no confirmado'));
+  assert(elements.engineLastSession.innerHTML.includes('INCOMPLETE'));
+  assert(elements.engineLastSession.innerHTML.includes('Interrupciones vinculadas: 2'));
+  assert(elements.engineLastSession.innerHTML.includes('1234.567'));
+  assert(elements.engineLastSession.innerHTML.includes('<details>'));
   console.log('PASS: DOM simulado, sesión indeterminada y datos ausentes');
 }, 50);

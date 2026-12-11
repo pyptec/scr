@@ -1528,7 +1528,7 @@ function j1939RenderKpis(signals, unavailable) {
             && (key !== 'engine_speed' || !j1939SelectedSource || signal.sourceAddress.toUpperCase() === j1939SelectedSource);
         const value = signal ? `${key === 'dc_voltage_field_1' || key === 'engine_total_hours' ? signal.value.toFixed(2) : signal.value} ${unit}` : 'SIN DATOS';
         const local = signal ? new Intl.DateTimeFormat('es-CO', {timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'medium'}).format(new Date(signal.timestampUtc)) : '';
-        const state = age !== null && age < 0 ? (age >= -2 ? 'Diferencia de reloj pequeña; vigencia no verificable' : 'Relojes desfasados; vigencia no verificable') : recent ? 'Actual' : 'Desactualizado';
+        const state = age !== null && age < 0 ? 'Registrado · vigencia no verificable' : recent ? 'Actual' : 'Desactualizado';
         const quality = signal ? `${state} · ${age === null ? 'edad desconocida' : `${Math.floor(age)} s`} · ${local} Colombia · SA ${signal.sourceAddress}${key === 'dc_voltage_field_1' ? ' · identificación pendiente' : ''}` : 'Sin lectura válida';
         if (card.children[1].textContent !== value) card.children[1].textContent = value;
         if (card.children[2].textContent !== quality) card.children[2].textContent = quality;
@@ -1553,6 +1553,21 @@ async function j1939Request(path, options = {}) {
 function j1939RenderDiagnostics() {
     const section = document.getElementById('j1939Section');
     if (!section) return;
+    const rpmDiagnostics = document.getElementById('j1939RpmSource')?.closest?.('.j1939-diagnostics');
+    if (rpmDiagnostics && !rpmDiagnostics.parentElement?.matches('details[data-rpm-advanced]')) {
+        const details = document.createElement('details');
+        details.dataset.rpmAdvanced = 'true';
+        const summary = document.createElement('summary'); summary.textContent = 'Diagnóstico avanzado de comunicación y relojes';
+        rpmDiagnostics.before(details); details.append(summary, rpmDiagnostics);
+    }
+    section.querySelectorAll?.('.j1939-signal').forEach(card => {
+        const title = card.querySelector('span');
+        if (title && title.textContent === 'Voltaje de batería') {
+            title.textContent = 'Campo de voltaje DC 1';
+            const note = card.querySelector('small');
+            if (note) note.textContent = 'Identidad física pendiente de validación.';
+        }
+    });
     const staleSeconds = Number(section.dataset.staleSeconds) || 15;
     const now = Date.now();
     const select = document.getElementById('j1939RpmSource');
@@ -1570,7 +1585,7 @@ function j1939RenderDiagnostics() {
     text('j1939RpmQuality', view.quality);
     text('j1939RpmCommunication', view.communication);
     const bus = j1939Unavailable ? 'API no disponible' : J1939Diagnostics.busState(j1939LastStatus, now, staleSeconds);
-    text('j1939BusState', bus);
+    text('j1939BusState', bus === 'Relojes desfasados' ? 'Vigencia no verificable' : bus);
     text('j1939CanCell', bus);
 }
 

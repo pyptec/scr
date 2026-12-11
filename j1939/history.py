@@ -75,7 +75,7 @@ def detail(path, session_id):
         return _detail(c, row)
 
 
-def _verified_snapshot(event, key, pgn, spn, unit):
+def _verified_snapshot(event, key, pgn, spn, unit, confidence="CONFIRMED"):
     """Return a verified v2 measurement with provenance."""
     try:
         snap = json.loads(event["evidence_ref"] or "{}")
@@ -96,9 +96,9 @@ def _verified_snapshot(event, key, pgn, spn, unit):
             if (sample.get("key") != key or sample.get("pgn") != pgn
                     or sample.get("spn") != spn or sample.get("sourceAddress") != 0xEA
                     or sample.get("unit") != unit or sample.get("available") is not True
-                    or sample.get("quality") != "GOOD" or sample.get("confidence") != "CONFIRMED"
+                    or sample.get("quality") != "GOOD" or sample.get("confidence") != confidence
                     or isinstance(value, bool) or not isinstance(value, (int, float))
-                    or not math.isfinite(value) or (key == "engine_total_hours" and value < 0)
+                    or not math.isfinite(value) or (key in ("engine_total_hours", "dc_voltage_field_1") and value < 0)
                     or (key == "coolant_temperature" and not -40 <= value <= 210)):
                 continue
             stamp = datetime.fromisoformat(sample["timestampUtc"].replace("Z", "+00:00"))
@@ -145,7 +145,7 @@ def _hourmeter_history(c, row, window_seconds=3600, *, tables=None):
         return result
     lower = (first - timedelta(seconds=window_seconds)).astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
     upper = (bound_end + timedelta(seconds=window_seconds)).astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
-    prior = []; posterior = []; coolant = []; meter_samples = []
+    prior = []; posterior = []; coolant = []; dc_samples = []; meter_samples = []
     params = (row["gateway_id"], row["equipment_id"], lower, upper)
     events = list(c.execute("SELECT event_id,event_type,timestamp_utc,evidence_ref FROM j1939_engine_events WHERE gateway_id=? AND equipment_id=? AND timestamp_utc>=? AND timestamp_utc<=? ORDER BY timestamp_utc, event_id", params))
     if tables is None:
@@ -156,6 +156,9 @@ def _hourmeter_history(c, row, window_seconds=3600, *, tables=None):
         temperature = _verified_snapshot(event, "coolant_temperature", 0xFEEE, 110, "°C")
         if temperature:
             coolant.append(temperature)
+        voltage = _verified_snapshot(event, "dc_voltage_field_1", 0xFEF7, None, "V", "PROBABLE")
+        if voltage:
+            dc_samples.append(voltage)
         reading = _hourmeter_snapshot(event)
         if not reading:
             continue
@@ -178,7 +181,16 @@ def _hourmeter_history(c, row, window_seconds=3600, *, tables=None):
     inside = [x for x in coolant if first <= x[0] <= bound_end]
     result["coolant"] = {"first": max(initial, key=lambda x: x[0])[1] if initial else None,
                           "last": max(final, key=lambda x: x[0])[1] if final else None,
-                          "maximum": max(inside, key=lambda x: x[1]["value"])[1] if inside else None}
+                          "maximum": max(inside, key=lambda x: x[1]["value"])[1] if inside else None,
+                          "first_observed": min(inside, key=lambda x: x[0])[1] if inside else None,
+                          "last_observed": max(inside, key=lambda x: x[0])[1] if inside else None}
+    inside_dc = [x for x in dc_samples if first <= x[0] <= bound_end]
+    dc_names = {sample[1]["ecu_name"] for sample in inside_dc if sample[1]["ecu_name"]}
+    if len(dc_names) > 1:
+        inside_dc = []  # SA reutilizada por más de una identidad: no mezclar.
+    result["dc_voltage"] = {"first": min(inside_dc, key=lambda x: x[0])[1] if inside_dc else None,
+                            "minimum": min(inside_dc, key=lambda x: x[1]["value"])[1] if inside_dc else None,
+                            "last": max(inside_dc, key=lambda x: x[0])[1] if inside_dc else None}
     a, b = result["prior"], result["posterior"]
     result["estimated_delta"] = None
     if a and b:
@@ -299,6 +311,7 @@ def _detail(c, row, *, tables=None, grouped=None):
         report = result["external_reports"][0]
         result["external_reported_delta"] = report["posterior_hours"] - report["previous_hours"]
     result["coolant_observations"] = result["hourmeter_observations"].get("coolant", {})
+    result["dc_voltage_observations"] = result["hourmeter_observations"].get("dc_voltage", {})
     result["coolant_max"] = (result["coolant_observations"].get("maximum") or {}).get("value")
     reference = row["started_at_utc"] if row["start_event_id"] and row["started_at_utc"] else row["observed_from_utc"]
     result["elapsed_seconds"] = None

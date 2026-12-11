@@ -70,10 +70,10 @@ test('desfase de 180 s muestra valor con advertencia sin declarar vigencia', asy
         signal({key: 'engine_total_hours', pgn: 'FEE5', unit: 'h', value: 355.55, timestampUtc: future})], false);
     const rpm = h.element('j1939Signals').children[0];
     assert.equal(rpm.children[1].textContent, '0 rpm');
-    assert.match(rpm.children[2].textContent, /Relojes desfasados/);
+    assert.match(rpm.children[2].textContent, /vigencia no verificable/);
     assert.match(rpm.children[2].textContent, /-180 s/);
     assert.deepEqual(h.element('j1939Signals').children.map(c => c.children[1].textContent), ['0 rpm', '54 °C', '25.85 V', '355.55 h']);
-    assert.ok(h.element('j1939Signals').children.every(c => c.children[2].textContent.includes('Relojes desfasados')));
+    assert.ok(h.element('j1939Signals').children.every(c => c.children[2].textContent.includes('vigencia no verificable')));
     const m = new D.RpmMonitor(); m.observe([signal({value: 0, timestampUtc: future})], now);
     assert.equal(view(m).rpm, null);
     assert.match(view(m).quality, /desfasados/);

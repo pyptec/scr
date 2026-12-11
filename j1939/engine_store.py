@@ -323,10 +323,10 @@ class EngineStore:
                     snap = None
                 useful = (isinstance(snap, dict) and snap.get("kind") == "j1939_signal_snapshot_v2"
                           and isinstance(snap.get("signals"), list)
-                          and any(isinstance(sample, dict) and sample.get("key") in ("coolant_temperature", "engine_total_hours")
+                          and any(isinstance(sample, dict) and sample.get("key") in ("coolant_temperature", "engine_total_hours", "dc_voltage_field_1")
                                   and sample.get("sourceAddress") == batch.source_address
                                   and sample.get("available") is True and sample.get("quality") == "GOOD"
-                                  and sample.get("confidence") == "CONFIRMED" for sample in snap["signals"]))
+                                  and sample.get("confidence") == ("PROBABLE" if sample.get("key") == "dc_voltage_field_1" else "CONFIRMED") for sample in snap["signals"]))
                 if useful:
                     params = (batch.gateway_id, batch.equipment_id)
                     existing = c.execute("SELECT 1 FROM j1939_signal_observations WHERE gateway_id=? AND equipment_id=? AND minute_utc=?", (*params, stamp[:16])).fetchone()
