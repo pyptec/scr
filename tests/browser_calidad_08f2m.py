@@ -41,7 +41,11 @@ with tempfile.TemporaryDirectory(prefix='samee_08f2m_') as folder:
             assert 'tiempo solicitado' in page.locator('#diagnosticoCobertura').inner_text()
             assert 'Cobertura de adquisición no verificada' in page.locator('#vista-calidad').inner_text()
             assert 'Comunicación Modbus actual: no verificada' in page.locator('#vista-calidad').inner_text()
+            assert page.locator('#diagnosticoProgreso').is_visible()
+            assert 0 < float(page.locator('#diagnosticoProgreso').get_attribute('value')) <= 100
+            assert 'Escala de potencia pendiente' in page.locator('#diagnosticoHallazgos').inner_text()
             page.locator('#vista-calidad details').first.evaluate('(el) => el.open = true')
+            page.locator('#vista-calidad .calidad-avanzada details').nth(2).evaluate('(el) => el.open = true')
             assert 'Escala de potencia pendiente de validación' in page.locator('#vista-calidad').inner_text()
             run=uuid.uuid4().hex[:10]
             for width in (320,375,390,768,1366):
@@ -49,7 +53,7 @@ with tempfile.TemporaryDirectory(prefix='samee_08f2m_') as folder:
                 page.wait_for_timeout(150)
                 dims=page.evaluate('''() => ({client:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth})''')
                 assert dims['client']==dims['scroll'], (width,dims)
-                out=ROOT/'docs/bitacora'/f'08f2n_{run}_{width}.png'
+                out=ROOT/'docs/bitacora'/f'08f2o_{run}_{width}.png'
                 page.screenshot(path=str(out),full_page=True)
                 print('VISUAL_SINTETICO',width,'PASS',out.name,flush=True)
             assert not errors, errors

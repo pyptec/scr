@@ -85,10 +85,14 @@
     totalCard.innerHTML = '<article><span>Energía calculada desde contador</span><strong id="diagnosticoTotal">Sin consulta</strong><small id="diagnosticoTotalDetalle"></small></article>';
     const coverageTitle = document.createElement('h3'); coverageTitle.textContent = 'Cobertura del período';
     const coverage = document.createElement('div'); coverage.className = 'resumen-kpis';
-    coverage.innerHTML = '<article><span>Período solicitado · Colombia</span><strong data-copy="solarPeriodo">Sin consulta</strong><small>Fin exclusivo.</small></article><article><span>Cobertura energética · tramo seleccionado</span><strong id="diagnosticoCobertura">Sin consulta</strong><small>Cobertura de adquisición no verificada; no es porcentaje de muestras válidas.</small></article>';
+    coverage.innerHTML = '<article><span>Período solicitado · Colombia</span><strong data-copy="solarPeriodo">Sin consulta</strong><small>Fin exclusivo.</small></article><article><span>Cobertura energética · tramo seleccionado</span><strong id="diagnosticoCobertura">Sin consulta</strong><progress id="diagnosticoProgreso" max="100" value="0" aria-label="Porcentaje temporal del tramo seleccionado frente al período solicitado" hidden></progress><small>Cobertura de adquisición no verificada; no es porcentaje de muestras válidas.</small></article>';
     panes[3].append(qualityTitle, meterTitle, communication, quality, totalTitle, totalCard, coverageTitle, coverage);
+    const findings = document.createElement('section'); findings.className = 'calidad-hallazgos';
+    findings.innerHTML = '<h3>Alertas y hallazgos</h3><p id="diagnosticoHallazgos" role="status">Sin consulta.</p>';
+    panes[3].append(findings);
     const diagnosticDetails = document.createElement('details');
-    diagnosticDetails.innerHTML = '<summary>Diagnóstico técnico avanzado</summary><p>Escala de potencia pendiente de validación; calibración e identificación de variables Modbus pendientes de acreditación. La comparación puntual de corriente con pinza no valida todas las magnitudes.</p><p id="diagnosticoIntervalos">Sin consulta.</p>';
+    diagnosticDetails.className = 'calidad-avanzada';
+    diagnosticDetails.innerHTML = '<summary>Diagnóstico técnico avanzado</summary><details><summary>Continuidad energética</summary><p id="diagnosticoIntervalos">Sin consulta.</p></details><details><summary>Contadores y fronteras</summary><p id="diagnosticoContadores">Sin consulta.</p></details><details><summary>Escalas y validación metrológica</summary><p>Escala de potencia pendiente de validación; calibración e identificación de variables Modbus pendientes de acreditación. La comparación puntual de corriente con pinza no valida todas las magnitudes.</p></details><details id="diagnosticoGateway"><summary>Procedencia histórica del gateway</summary></details>';
     panes[3].append(diagnosticDetails);
     function renderDiagnostic() {
         const data = window.solarDatosConsultados;
@@ -96,7 +100,7 @@
         if (!data) {
             ['diagnosticoRama1','diagnosticoRama2','diagnosticoTotal','diagnosticoCobertura'].forEach(id => set(id, 'Sin consulta'));
             ['diagnosticoDetalle1','diagnosticoDetalle2','diagnosticoTotalDetalle'].forEach(id => set(id, ''));
-            set('diagnosticoIntervalos', 'Sin consulta.'); return;
+            set('diagnosticoIntervalos', 'Sin consulta.'); set('diagnosticoContadores', 'Sin consulta.'); set('diagnosticoHallazgos', 'Sin consulta.'); $('diagnosticoProgreso').hidden = true; return;
         }
         const validTime = ts => Number.isFinite(ts) && ts > 0 && Number.isFinite(new Date(ts * 1000).getTime());
         const date = ts => validTime(ts) ? new Date(ts * 1000).toLocaleString('es-CO', {timeZone:'America/Bogota'}) : 'No disponible';
@@ -111,7 +115,7 @@
             return `${date(c.inicio_utc)} — ${date(c.fin_utc)} · ${duration(seconds)} / ${duration(end-start)} (${(100*seconds/(end-start)).toLocaleString('es-CO',{maximumFractionDigits:2})} % del tiempo solicitado) · excluido ${duration(end-start-seconds)} (antes ${duration(c.inicio_utc-start)}, después ${duration(end-c.fin_utc)})`;
         };
         const ids = Array.isArray(data.ramas) ? data.ramas.filter(x => x && x.device_id != null).map(x => String(x.device_id)) : Object.keys(data.dispositivos || {});
-        const intervalLines = [];
+        const intervalLines = [], counterLines = [], alerts = [];
         [1,2].forEach(i => { set(`diagnosticoRama${i}`, 'Medidor no disponible'); set(`diagnosticoDetalle${i}`, 'Sin metadatos de esta rama.'); });
         ids.slice(0,2).forEach((id, i) => {
             const m = (data.dispositivos || {})[id] || {}, e = m.generacion_periodo || {};
@@ -124,7 +128,14 @@
             const intervals = (items, reason=false) => Array.isArray(items) ? (items.length ? items.map(s => `${date(s.inicio_utc)} — ${date(s.fin_utc)}${reason ? ` (${state(s.motivo)})` : ''}`).join('; ') : 'ninguno informado') : 'no disponibles';
             const c = e.cobertura || {};
             const boundary = e.metodo === 'interpolacion_lineal' ? `Interpolación de fronteras: ${validTime(c.primera_muestra_utc) && validTime(c.ultima_muestra_utc) ? [c.inicio_utc !== c.primera_muestra_utc ? 'inicio' : null,c.fin_utc !== c.ultima_muestra_utc ? 'fin' : null].filter(Boolean).join(' y ') || 'detalle no disponible' : 'inicio o fin; detalle no disponible'}.` : e.metodo === 'observado' ? 'Fronteras observadas.' : 'Método de fronteras no disponible.';
-            intervalLines.push(`ME337-${i+1}: continuidad ${state(e.quality)}; control de saltos ${state(e.control_salto)}; último contador EPImp ${date(m.contador_positivo_timestamp_utc)}. ${boundary} Lagunas internas: ${intervals(gaps)}; tramos admisibles: ${intervals(e.segmentos_disponibles)}; tramos rechazados: ${intervals(e.segmentos_rechazados, true)}.`);
+            intervalLines.push(`ME337-${i+1}: continuidad ${state(e.quality)}. Lagunas internas: ${intervals(gaps)}; tramos admisibles: ${intervals(e.segmentos_disponibles)}; tramos rechazados: ${intervals(e.segmentos_rechazados, true)}.`);
+            counterLines.push(`ME337-${i+1}: último contador EPImp ${date(m.contador_positivo_timestamp_utc)}. ${boundary} Control de saltos: ${state(e.control_salto)}.`);
+            if (Array.isArray(gaps) && gaps.length) alerts.push(`ME337-${i+1}: ${gaps.length} laguna(s) interna(s) informada(s).`);
+            if (e.metodo === 'interpolacion_lineal') alerts.push(`ME337-${i+1}: se interpoló al menos una frontera.`);
+            if (e.control_salto === 'no_configurado') alerts.push(`ME337-${i+1}: control de saltos sin configurar.`);
+            if (['contador_decreciente','salto_anomalo'].includes(e.quality)) alerts.push(`ME337-${i+1}: ${state(e.quality)}.`);
+            if (Array.isArray(e.segmentos_rechazados)) e.segmentos_rechazados.forEach(s => { if (s && ['contador_decreciente','salto_anomalo'].includes(s.motivo)) alerts.push(`ME337-${i+1}: tramo rechazado por ${state(s.motivo)}.`); });
+            if (e.quality === 'discontinuidad_metrologica_incierta') alerts.push(`ME337-${i+1}: incertidumbre metrológica en el período.`);
         });
         const total = data.generacion_total_kwh || {};
         set('diagnosticoTotal', total.valor == null ? 'Energía no disponible' : `${Number(total.valor).toLocaleString('es-CO')} kWh`);
@@ -132,8 +143,15 @@
         const methods = ids.slice(0,2).map(id => common[id]).filter(Boolean);
         set('diagnosticoTotalDetalle', total.valor == null ? `No hay un tramo común admisible: ${state(total.quality)}.` : `ME337-1 y ME337-2 · ${state(total.quality)}${methods.some(e => e.metodo === 'interpolacion_lineal') ? ' · incluye frontera interpolada' : methods.length === 2 && methods.every(e => e.metodo === 'observado') ? ' · fronteras observadas' : ' · método de fronteras sin detalle'} · ${date((total.cobertura || {}).inicio_utc)} — ${date((total.cobertura || {}).fin_utc)}`);
         set('diagnosticoCobertura', span(total,total.valor));
+        const selected = total.cobertura || {};
+        const coverageValid = total.valor != null && validTime(selected.inicio_utc) && validTime(selected.fin_utc) && Number.isFinite(start) && Number.isFinite(end) && end > start && selected.inicio_utc >= start && selected.fin_utc <= end && selected.fin_utc > selected.inicio_utc;
+        const progress = $('diagnosticoProgreso'); progress.hidden = !coverageValid;
+        if (coverageValid) { progress.value = 100 * (selected.fin_utc-selected.inicio_utc)/(end-start); if (selected.inicio_utc > start || selected.fin_utc < end) alerts.push('Hay tiempo fuera del tramo común seleccionado; puede contener otras lecturas válidas.'); }
         const excluded = Array.isArray(total.intervalos_no_incluidos) ? total.intervalos_no_incluidos.map(s => `${date(s.inicio_utc)} — ${date(s.fin_utc)}`).join('; ') || 'ninguno informado' : 'no disponibles';
-        set('diagnosticoIntervalos', intervalLines.join(' ') + ` Zonas fuera del tramo común: ${excluded}. El tiempo excluido puede contener otras lecturas válidas.`);
+        set('diagnosticoIntervalos', intervalLines.join('\n') + `\nZonas fuera del tramo común: ${excluded}. El tiempo excluido puede contener otras lecturas válidas.`);
+        set('diagnosticoContadores', counterLines.join('\n') || 'No hay metadatos de contadores.');
+        alerts.push('Escala de potencia pendiente de validación metrológica.');
+        set('diagnosticoHallazgos', alerts.join('\n'));
     }
     const reportsTitle = document.createElement('div'); reportsTitle.innerHTML = '<span class="vista-eyebrow">DATOS Y DESCARGAS</span><h2>Reportes y exportaciones</h2><p>Las descargas solares usan el último período consultado y la tarifa seleccionada.</p>';
     const exportsPanel = document.createElement('div');
@@ -196,8 +214,8 @@
         }
     }
     if (initial === 4 && typeof window.cargarCatalogoVariables === 'function') window.cargarCatalogoVariables();
-    move('.estado-gateway-box', diagnosticDetails);
-    const gatewayBox = diagnosticDetails.querySelector('.estado-gateway-box');
+    move('.estado-gateway-box', $('diagnosticoGateway'));
+    const gatewayBox = $('diagnosticoGateway').querySelector('.estado-gateway-box');
     if (gatewayBox) {
         gatewayBox.querySelector('h2').textContent = 'Gateway · registros históricos';
         const note = document.createElement('details');
