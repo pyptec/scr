@@ -9,8 +9,8 @@ test('rango Colombia, estado común, datos nulos y exportación solar', async ()
     const requests=[], charts=[];
     const meter=(power,energy,quality)=>({potencia_kw:power,potencia_quality:power===null?'ausente':'valido_provisional',potencia_timestamp_utc:1735707600,potencia_serie_kw:[],exportacion_periodo:{kwh:energy,quality,cobertura:{completa:energy!==null},control_salto:'no_configurado'}});
     const fixture={dispositivos:{'29':meter(0,2,'estimado'),'30':meter(null,null,'insuficiente')},potencia_total_kw:{valor:0,quality:'parcial'},exportacion_total_kwh:{valor:2,quality:'parcial'},participacion_porcentaje:{'29':null,'30':null},participacion_quality:'no_disponible',potencia_total_serie_kw:[],exportacion_serie_kwh:[],politica:{max_gap_s:1200}};
-    const window={location:{href:''}}; const downloads=[]; let exportError=null;
-    const ctx={window,document:{getElementById:id=>elements[id],body:{append(){}},createElement:()=>({click(){downloads.push(this.download)},remove(){}})},Intl,Date,URLSearchParams,Number,Object,Set,Math,URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},setTimeout:fn=>fn(),performance:{now:()=>1},console:{info(){}},Chart:function(el,config){this.destroy=()=>{};charts.push(config)},fetch:async url=>{requests.push(url);if(url.includes('/exportar')) return exportError ? {ok:false,json:async()=>({error:exportError})} : {ok:true,blob:async()=>({})};return {ok:true,json:async()=>fixture}},actualizarTodo:()=>{},rangoSolarConsultado:null};
+    const window={location:{href:''}}; const downloads=[]; let exportError=null, solarResponse=fixture;
+    const ctx={window,document:{getElementById:id=>elements[id],body:{append(){}},createElement:()=>({click(){downloads.push(this.download)},remove(){}})},Intl,Date,URLSearchParams,Number,Object,Set,Math,URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},setTimeout:fn=>fn(),performance:{now:()=>1},console:{info(){}},Chart:function(el,config){this.destroy=()=>{};charts.push(config)},fetch:async url=>{requests.push(url);if(url.includes('/exportar')) return exportError ? {ok:false,json:async()=>({error:exportError})} : {ok:true,blob:async()=>({})};return {ok:true,json:async()=>solarResponse}},actualizarTodo:()=>{},rangoSolarConsultado:null};
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync('static/js/solar_dashboard.js','utf8'),ctx);
     elements.fechaInicioReporte.value='2025-01-01T00:00';
@@ -55,4 +55,9 @@ test('rango Colombia, estado común, datos nulos y exportación solar', async ()
     assert.ok(plotted.some(p=>p.y===null));
     assert.equal(plotted[0].x,points[0].timestamp_utc);
     assert.equal(plotted.at(-1).x,points.at(-1).timestamp_utc);
+    solarResponse={dispositivos:{}};
+    await elements.solarFiltro.handlers.submit({preventDefault(){}});
+    assert.equal(elements.solarEstado.textContent,'Respuesta solar incompleta.');
+    assert.equal(window.solarDatosConsultados,null);
+    assert.equal(elements.solarCsv.disabled,true);
 });

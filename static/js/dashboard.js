@@ -1341,7 +1341,7 @@ function formatearIpDesdeValor(valor) {
     }
 
     if (digitos === '0') {
-        return '0';
+        return 'Valor registrado 0; dirección no verificable';
     }
 
     const ip = reconstruirIpv4DesdeDigitos(digitos);
@@ -1447,6 +1447,7 @@ async function cargarEstadoGateway() {
     } catch (error) {
         console.error('Error cargando estado del gateway:', error);
 
+        ['estadoGateway','estadoUltimaMedicion','estadoEdadDato','estadoConnectedMeter','estadoRam','estadoCpu','estadoIpUsb0','estadoIpEth'].forEach(id => pintarEstadoTexto(id, 'No disponible'));
         pintarEstadoTexto('estadoDatos', 'ERROR', 'estado-error');
         pintarEstadoTexto('estadoMedidor31', 'ERROR', 'estado-error');
     }

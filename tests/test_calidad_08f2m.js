@@ -1,0 +1,105 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+test('diagnóstico distingue tramo seleccionado y ausencia de metadatos', () => {
+    const source = fs.readFileSync('static/js/dashboard_vistas_08c13.js', 'utf8');
+    const start = source.indexOf('    function renderDiagnostic() {');
+    const end = source.indexOf('    const reportsTitle', start);
+    assert.ok(start >= 0 && end > start);
+    const nodes = {};
+    const element = id => nodes[id] || (nodes[id] = {textContent:'', value:''});
+    element('fechaInicioReporte').value = '2025-01-01T00:00';
+    element('fechaFinReporte').value = '2025-01-01T01:00';
+    const a = 1735707600;
+    const energy = {kwh:4, quality:'parcial', control_salto:'no_configurado', cobertura:{inicio_utc:a+900, fin_utc:a+2700}, lagunas_internas:[]};
+    const window = {solarDatosConsultados:{ramas:[{device_id:60},{device_id:61}], dispositivos:{60:{potencia_timestamp_utc:a, potencia_quality:'ausente_o_desactualizada', generacion_periodo:energy},61:{generacion_periodo:{quality:'insuficiente'}}}, generacion_total_kwh:{valor:4, quality:'parcial', cobertura:energy.cobertura}}};
+    const context = {window, $:element, Date, Number, Math, Object, Array};
+    vm.createContext(context);
+    vm.runInContext(source.slice(start,end) + '\nrenderDiagnostic();', context);
+    assert.match(element('diagnosticoDetalle1').textContent, /50 % del tiempo solicitado/);
+    assert.match(element('diagnosticoDetalle1').textContent, /sin configurar/);
+    assert.match(element('diagnosticoDetalle2').textContent, /no calculable/);
+    assert.match(element('diagnosticoTotal').textContent, /4 kWh/);
+    window.solarDatosConsultados = null;
+    vm.runInContext('renderDiagnostic()', context);
+    assert.equal(element('diagnosticoTotal').textContent, 'Sin consulta');
+});
+
+function diagnostic(data) {
+    const source = fs.readFileSync('static/js/dashboard_vistas_08c13.js', 'utf8');
+    const start = source.indexOf('    function renderDiagnostic() {');
+    const end = source.indexOf('    const reportsTitle', start);
+    const nodes = {};
+    const $ = id => nodes[id] || (nodes[id] = {textContent:'', value:''});
+    $('fechaInicioReporte').value = '2025-01-01T00:00';
+    $('fechaFinReporte').value = '2025-01-01T01:00';
+    const window = {solarDatosConsultados:data};
+    vm.runInNewContext(source.slice(start,end) + '\nrenderDiagnostic()', {window, $, Date, Number, Math, Object, Array});
+    return nodes;
+}
+
+test('matriz de tramos, calidad y metadatos incompletos', () => {
+    const a=1735707600;
+    const coverage=(start,end)=>({inicio_utc:start, fin_utc:end});
+    const energy=(start,end)=>({kwh:4,quality:'valido',control_salto:'no_configurado',cobertura:coverage(start,end)});
+    const meter=e=>({potencia_timestamp_utc:Math.floor(Date.now()/1000),potencia_quality:'valido_provisional',generacion_periodo:e});
+    const data=(e1,e2,total)=>({ramas:[{device_id:60},{device_id:61}],dispositivos:{60:meter(e1),61:meter(e2)},generacion_total_kwh:total});
+    const total=(start,end)=>({valor:8,quality:'parcial',cobertura:coverage(start,end)});
+    let nodes=diagnostic(data(energy(a,a+3600),energy(a,a+3600),total(a,a+3600)));
+    assert.match(nodes.diagnosticoDetalle1.textContent,/100 % del tiempo solicitado/);
+    assert.match(nodes.diagnosticoDetalle2.textContent,/lectura provisional/);
+    assert.match(nodes.diagnosticoDetalle1.textContent,/excluido 0 h/);
+    nodes=diagnostic(data(energy(a+900,a+3600),energy(a,a+2700),total(a+900,a+2700)));
+    assert.match(nodes.diagnosticoDetalle1.textContent,/antes 0,25 h/);
+    assert.match(nodes.diagnosticoDetalle2.textContent,/después 0,25 h/);
+    assert.match(nodes.diagnosticoTotalDetalle.textContent,/50 % del tiempo solicitado/);
+    assert.match(nodes.diagnosticoTotalDetalle.textContent,/excluido 0,5 h/);
+    const gap=energy(a+1800,a+3600);
+    gap.quality='discontinuidad_metrologica_incierta';
+    gap.lagunas_internas=[coverage(a+600,a+1800)];
+    gap.segmentos_disponibles=[coverage(a,a+600),coverage(a+1800,a+3600)];
+    gap.segmentos_rechazados=[{...coverage(a,a+600),motivo:'contador_decreciente'}];
+    nodes=diagnostic(data(gap,{}, {...total(a+1800,a+3600),intervalos_no_incluidos:[coverage(a,a+1800)]}));
+    assert.match(nodes.diagnosticoDetalle1.textContent,/incertidumbre metrológica/);
+    assert.match(nodes.diagnosticoDetalle2.textContent,/no calculable/);
+    assert.match(nodes.diagnosticoIntervalos.textContent,/contador decreciente/);
+    assert.match(nodes.diagnosticoIntervalos.textContent,/tramos admisibles/);
+    assert.match(nodes.diagnosticoIntervalos.textContent,/Zonas fuera del tramo común/);
+    const stale=data(energy(a,a+3600),energy(a,a+3600),total(a,a+3600));
+    stale.dispositivos[60].potencia_timestamp_utc=a;
+    stale.dispositivos[60].potencia_quality='ausente_o_desactualizada';
+    delete stale.dispositivos[61];
+    nodes=diagnostic(stale);
+    assert.match(nodes.diagnosticoDetalle1.textContent,/ausente o desactualizada/);
+    assert.match(nodes.diagnosticoRama2.textContent,/Sin lectura/);
+    assert.match(diagnostic({ramas:null,dispositivos:{},generacion_total_kwh:{}}).diagnosticoTotalDetalle.textContent,/no calculable/);
+    assert.match(diagnostic(data(energy(a-1,a+3600),{},total(a-1,a+3600))).diagnosticoDetalle1.textContent,/no calculable/);
+});
+
+test('gateway conserva identidad histórica y limpia valores tras error HTTP', async () => {
+    const source=fs.readFileSync('static/js/dashboard.js','utf8');
+    const begin=source.indexOf('async function cargarEstadoGateway()');
+    const end=source.indexOf('/* =========================',begin);
+    const nodes={};
+    const paint=(id,value)=>{nodes[id]=value};
+    let response={ok:true,json:async()=>({gateway:'SAMEE100-ALKOSTO',gateway_id:17,estado_datos:'OK',connected_meter:0,ram:42,cpu:3,ip_usb0:0})};
+    const context={fetch:async()=>response,pintarEstadoTexto:paint,formatearHoraColombia:x=>String(x),formatearEdadSegundos:x=>String(x),formatearIpDesdeValor:x=>x===0?'Valor registrado 0; dirección no verificable':'--',console:{error(){}}};
+    vm.createContext(context); vm.runInContext(source.slice(begin,end),context);
+    await context.cargarEstadoGateway();
+    assert.equal(nodes.estadoGateway,'SAMEE100-ALKOSTO ID 17');
+    assert.equal(nodes.estadoConnectedMeter,0);
+    assert.match(nodes.estadoIpUsb0,/no verificable/);
+    assert.equal(nodes.estadoRam,'42 %');
+    response={ok:false,status:500};
+    await context.cargarEstadoGateway();
+    assert.equal(nodes.estadoGateway,'No disponible');
+    assert.equal(nodes.estadoRam,'No disponible');
+    assert.equal(nodes.estadoDatos,'ERROR');
+    const view=fs.readFileSync('static/js/dashboard_vistas_08c13.js','utf8');
+    assert.match(view,/históricos sin fecha individual/);
+    assert.match(view,/Connected Meter no determina la comunicación/);
+    assert.match(view,/no es porcentaje de muestras válidas/);
+    assert.match(view,/Potencia provisional/);
+});
