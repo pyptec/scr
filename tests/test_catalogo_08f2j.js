@@ -83,5 +83,5 @@ test('cambios rápidos 00:00 y 09:00 no dibujan una respuesta antigua', async()=
     resolvers[1](response(2)); await second;
     resolvers[0](response(1)); await first;
     assert.match(requests[0],/inicio=1796619600/); assert.match(requests[1],/inicio=1796652000/);
-    assert.equal(charts.length,1); assert.equal(charts[0].data.datasets[0].data[0],2);
+    assert.equal(charts.length,1); assert.equal(charts[0].data.datasets[0].data[0].y,2);
 });

@@ -108,6 +108,21 @@
     if (legacyCards) legacyCards.hidden = true;
     // Los controles históricos no describen las dos ramas solares.
     container.querySelectorAll('.panel-graficas, .chart-box.mt, :scope > .panel-reportes, :scope > .tabla-box.mt').forEach(node => { node.hidden = true; });
+    const shortcuts = container.querySelector(':scope > .panel-graficas');
+    if (shortcuts) {
+        shortcuts.hidden = false;
+        const buttons = shortcuts.querySelector('.chart-selector');
+        buttons.innerHTML = '';
+        for (const [tipo, label] of [['corrientes','Corrientes por fase'],['voltajes','Voltajes L-N'],['potencia','Potencia activa'],['factor','Factor de potencia']]) {
+            const button = document.createElement('button');
+            button.type = 'button'; button.textContent = label;
+            button.addEventListener('click', () => mostrarGraficaRapida(tipo));
+            buttons.appendChild(button);
+        }
+        const status = document.createElement('p'); status.id = 'estadoGraficaRapida'; status.setAttribute('role','status');
+        status.textContent = 'Seleccione un acceso rápido o una variable individual.';
+        shortcuts.appendChild(status); panes[4].append(shortcuts);
+    }
     for (const selector of [':scope > .panel-reportes', ':scope > .chart-box.mt']) {
         const node = container.querySelector(selector);
         if (node) {
@@ -116,6 +131,10 @@
                 const note = document.createElement('p');
                 note.textContent = 'El Excel de variables usa el reporte histórico y admite hasta un día por descarga. Sus indicadores económicos son provisionales y no certifican ahorro.';
                 node.prepend(note);
+                const filter = document.createElement('input'); filter.type = 'search'; filter.id = 'buscarVariableGrafica';
+                filter.placeholder = 'Buscar por dispositivo, variable o unidad'; filter.setAttribute('aria-label','Buscar variable para graficar');
+                const select = node.querySelector('#selectVariable');
+                if (select) { select.before(filter); filter.addEventListener('input', () => cargarSelectorVariables()); }
             }
             panes[4].append(node);
         }

@@ -381,6 +381,18 @@ async function mostrarGrafica(tipo) {
 }
 
 let solicitudGraficaVariable = 0;
+function puntosElectricos(rows, rango, maxGap) {
+    const values = rows.filter(p=>p && p.timestamp_utc !== null && p.timestamp_utc !== undefined && p.timestamp_utc !== '')
+        .map(p => ({x:Number(p.timestamp_utc), y:p.valor == null || p.valor === '' ? null : Number(p.valor)}))
+        .filter(p => Number.isFinite(p.x) && p.x >= Number(rango.inicio) && p.x < Number(rango.fin))
+        .sort((a,b)=>a.x-b.x);
+    const points = [];
+    values.forEach((p, i) => {
+        if (i && p.x-values[i-1].x > maxGap) points.push({x:values[i-1].x+1,y:null});
+        points.push({x:p.x,y:Number.isFinite(p.y) ? p.y : null});
+    });
+    return points;
+}
 async function graficarVariableSeleccionada(mostrarAlertas = true) {
     graficaActual = 'variable';
 
@@ -456,8 +468,14 @@ async function graficarVariableSeleccionada(mostrarAlertas = true) {
 
         destruirGraficaActual();
 
-        const labels = serie.map(x => formatearHoraColombia(x.timestamp_utc));
-        const valores = serie.map(x => Number(x.valor));
+        const maxGap = (typeof window !== 'undefined' && window.solarDatosConsultados?.politica?.max_gap_s) || 1200;
+        const valores = puntosElectricos(serie, rango, maxGap);
+        if (!valores.some(point => point.y !== null)) {
+            destruirGraficaActual();
+            document.getElementById('tituloGrafica').textContent = 'Sin lecturas válidas dentro del período';
+            if (mostrarAlertas) alert('No hay lecturas válidas dentro del período seleccionado.');
+            return;
+        }
 
         const canvas = document.getElementById('chartPrincipal');
         const ctx = canvas.getContext('2d');
@@ -479,17 +497,18 @@ async function graficarVariableSeleccionada(mostrarAlertas = true) {
         chartPrincipal = new Chart(ctx, {
             type: 'line',
             data: {
-                labels: labels,
                 datasets: [{
                     label: `${nombreDispositivo} - Unit ID ${unitId} - ${nombreVariable}`,
                     data: valores,
                     borderWidth: 2,
-                    tension: 0.25,
+                    tension: 0,
                     pointRadius: 1
                 }]
             },
             options: {
                 responsive: true,
+                parsing: false,
+                spanGaps: false,
                 maintainAspectRatio: true,
                 animation: false,
                 plugins: {
@@ -498,6 +517,7 @@ async function graficarVariableSeleccionada(mostrarAlertas = true) {
                     }
                 },
                 scales: {
+                    x: {type:'linear',ticks:{callback:value=>formatearHoraColombia(value)}},
                     y: {
                         title: {
                             display: unidad !== '',
@@ -509,7 +529,7 @@ async function graficarVariableSeleccionada(mostrarAlertas = true) {
         });
 
         document.getElementById('tituloGrafica').innerText =
-            `${nombreGateway} | ${nombreDispositivo} | Unit ID ${unitId} | ${nombreVariable} ${unidad ? '(' + unidad + ')' : ''} · ${formatearHoraColombia(serie[0].timestamp_utc)} — ${formatearHoraColombia(serie[serie.length-1].timestamp_utc)}${serie.length >= 1000 ? ' · primeras 1000 muestras; cobertura parcial' : ''}`;
+            `${nombreGateway} | ${nombreDispositivo} | Unit ID ${unitId} | ${nombreVariable} ${unidad ? '(' + unidad + ')' : ''} · ${formatearHoraColombia(valores[0].x)} — ${formatearHoraColombia(valores[valores.length-1].x)}${serie.length >= 1000 ? ' · primeras 1000 muestras; cobertura parcial' : ''}`;
 
     } catch (error) {
         console.error('Error graficando variable:', error);
@@ -517,6 +537,79 @@ async function graficarVariableSeleccionada(mostrarAlertas = true) {
         if (mostrarAlertas) {
             alert('Error al graficar la variable seleccionada');
         }
+    }
+}
+
+const ACCESOS_ELECTRICOS = {
+    corrientes:{titulo:'Corrientes por fase',unidad:'A',variables:[[10,'L1'],[11,'L2'],[12,'L3']]},
+    voltajes:{titulo:'Voltajes línea-neutro',unidad:'V',variables:[[7,'L1-N'],[8,'L2-N'],[9,'L3-N']]},
+    potencia:{titulo:'Potencia activa',unidad:'kW (escala provisional)',variables:[[61,'total por medidor']]},
+    factor:{titulo:'Factor de potencia',unidad:'sin unidad',variables:[[70,'L1'],[71,'L2'],[72,'L3'],[73,'total por medidor']]}
+};
+
+async function mostrarGraficaRapida(tipo) {
+    const spec = ACCESOS_ELECTRICOS[tipo];
+    const rango = obtenerRangoReporte();
+    const solar = window.solarDatosConsultados;
+    if (!spec || !rango || !solar || !Array.isArray(solar.ramas) || solar.ramas.length !== 2) {
+        if (rango) alert('Consulte primero un período con dos ramas configuradas.');
+        return;
+    }
+    const request = ++solicitudGraficaVariable;
+    const status = document.getElementById('estadoGraficaRapida');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    if (status) status.textContent = 'Consultando variables eléctricas…';
+    try {
+        const catalog = await obtenerCatalogoVariables();
+        if (request !== solicitudGraficaVariable || rangoSolarConsultado !== rango) return;
+        const missing = [], requests = [];
+        for (const [index, branch] of solar.ramas.entries()) {
+            const ids = spec.variables.filter(([unit, phase]) => {
+                const found = catalog.some(v => Number(v.gateway_id) === Number(branch.gateway_id) && String(v.device_id) === String(branch.device_id) && v.source_type === 'device' && Number(v.unit_id) === unit);
+                if (!found) missing.push(`ME337-${index+1} ${phase}`);
+                return found;
+            }).map(([unit]) => unit);
+            if (!ids.length) continue;
+            const params = new URLSearchParams({ids:ids.join(','),inicio:rango.inicio,fin:rango.fin,limite:'1000',gateway_id:branch.gateway_id,device_id:branch.device_id,source_type:'device'});
+            requests.push(fetch(`/api/series?${params}`, {signal:controller.signal}).then(async response => {
+                if (!response.ok) throw Error(`HTTP ${response.status} consultando series`);
+                const result = await response.json();
+                if (!result || !result.series || typeof result.series !== 'object') throw Error('Respuesta de series inválida');
+                return {index, ids, series:result.series};
+            }));
+        }
+        const answers = await Promise.all(requests);
+        if (request !== solicitudGraficaVariable || rangoSolarConsultado !== rango) return;
+        const maxGap = solar.politica?.max_gap_s || 1200, colors=['#167eaa','#ee9b24','#6841a8','#b54848','#31845a','#9a611c','#37577b','#a33772'];
+        const datasets = []; let truncated = false, gap = false, partial = false;
+        for (const answer of answers) {
+            for (const unit of answer.ids) {
+                const rows = answer.series[String(unit)];
+                if (!Array.isArray(rows)) throw Error('Serie ausente en la respuesta');
+                if (rows.length >= 1000) truncated = true;
+                const points = puntosElectricos(rows, rango, maxGap);
+                if (points.some(p=>p.y===null)) gap = true;
+                const valid = points.filter(p=>p.y!==null);
+                if (valid.length && (valid[0].x > Number(rango.inicio) || valid[valid.length-1].x < Number(rango.fin)-1)) partial = true;
+                const phase = spec.variables.find(v=>v[0]===unit)[1];
+                if (!points.some(p=>p.y!==null)) missing.push(`ME337-${answer.index+1} ${phase}: sin lecturas`);
+                datasets.push({label:`ME337-${answer.index+1} · ${phase}`,data:points,borderColor:colors[datasets.length%colors.length],pointRadius:1,borderWidth:2,tension:0,spanGaps:false});
+            }
+        }
+        if (tipo === 'potencia' && !missing.some(x=>x.includes('total por medidor')) && Array.isArray(solar.potencia_total_serie_kw)) {
+            const total = puntosElectricos(solar.potencia_total_serie_kw, rango, maxGap);
+            if (total.some(p=>p.y!==null)) datasets.push({label:'Total · muestras comparables',data:total,borderColor:'#133f61',pointRadius:1,borderWidth:3,tension:0,spanGaps:false});
+        }
+        destruirGraficaActual();
+        document.getElementById('tituloGrafica').textContent = `${spec.titulo} · ${spec.unidad}`;
+        const hasData = datasets.some(d=>d.data.some(p=>p.y!==null));
+        chartPrincipal = new Chart(document.getElementById('chartPrincipal').getContext('2d'),{type:'line',data:{datasets},options:{responsive:true,animation:false,parsing:false,spanGaps:false,plugins:{title:{display:!hasData,text:'Sin lecturas para las variables seleccionadas'}},scales:{x:{type:'linear',display:hasData,ticks:{callback:value=>formatearHoraColombia(value)}},y:{display:hasData,title:{display:true,text:spec.unidad}}}}});
+        if (status) status.textContent = [missing.length ? `Cobertura parcial o ausente: ${missing.join(', ')}.` : 'Series disponibles.',partial ? 'Cobertura parcial en los extremos del período.' : '',gap ? 'Hay lagunas sin conectar.' : '',truncated ? 'Se muestran las primeras 1000 muestras por variable; intervalo truncado.' : '',tipo === 'potencia' && solar.visualizacion ? 'Total: muestras seleccionadas, sin promediar; escala provisional.' : '', 'Las leyendas permiten mostrar u ocultar cada serie.'].filter(Boolean).join(' ');
+    } catch (error) {
+        if (request === solicitudGraficaVariable && rangoSolarConsultado === rango && status) status.textContent = controller.signal.aborted ? 'Tiempo de espera agotado al consultar series.' : `No se pudo graficar: ${error.message}`;
+    } finally {
+        clearTimeout(timer);
     }
 }
 /* =========================
@@ -613,7 +706,9 @@ async function cargarSelectorVariables() {
 
         const grupos = {};
 
+        const filtro = document.getElementById('buscarVariableGrafica')?.value.trim().toLocaleLowerCase('es-CO') || '';
         variablesDisponibles.forEach((v, index) => {
+            if (filtro && ![v.gateway,v.gateway_id,v.dispositivo,v.device_id,v.unit_id,v.variable,v.simbolo].some(value => String(value ?? '').toLocaleLowerCase('es-CO').includes(filtro))) return;
             const gateway = v.gateway || `Gateway ${v.gateway_id || ''}`;
 
             let origen = '';
@@ -623,7 +718,9 @@ async function cargarSelectorVariables() {
                 origen = v.dispositivo || `Dispositivo ${v.device_id || ''}`;
             }
 
-            const grupoNombre = `${gateway} / ${origen}`;
+            const unit = Number(v.unit_id);
+            const magnitud = [7,8,9,29,30,31].includes(unit) ? 'Voltaje' : [10,11,12].includes(unit) ? 'Corriente' : [58,59,60,61].includes(unit) ? 'Potencia activa' : [70,71,72,73].includes(unit) ? 'Factor de potencia' : 'Otras variables';
+            const grupoNombre = `${gateway} / ${origen} / ${magnitud}`;
 
             if (!grupos[grupoNombre]) {
                 grupos[grupoNombre] = [];
@@ -669,6 +766,10 @@ async function cargarSelectorVariables() {
 
             selector.appendChild(optgroup);
         });
+
+        if (!Object.keys(grupos).length) {
+            const empty = document.createElement('option'); empty.value = ''; empty.textContent = 'No hay coincidencias'; selector.appendChild(empty);
+        }
 
         console.log(`Selector de variables cargado: ${variablesDisponibles.length} variables`);
 

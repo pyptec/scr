@@ -25,6 +25,7 @@
         Object.keys(charts).forEach(key => delete charts[key]);
     }
     function reset(message) {
+        window.solarDatosConsultados = null;
         clearCharts();
         if (window.solarEconomico) window.solarEconomico.clear();
         ['solarP29','solarP30','solarPT','solarE29','solarE30','solarET'].forEach(id => $(id).textContent = '--');
@@ -128,6 +129,7 @@
             const data=await response.json();
             if (id !== requestId) return;
             range={inicio:start,fin:end}; rangoSolarConsultado=range;
+            window.solarDatosConsultados = data;
             $('solarPeriodo').textContent = `${date(start)} — ${date(end)} · Colombia · fin exclusivo`;
             const drawStarted=performance.now();
             const ms=draw(data);
